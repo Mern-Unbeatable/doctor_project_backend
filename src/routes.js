@@ -1,0 +1,46 @@
+const { Router } = require("express");
+const { aboutRouter } = require("./modules/about/about.routes");
+const { appointmentsRouter } = require("./modules/appointments/appointments.routes");
+const { authRouter } = require("./modules/auth/auth.routes");
+const { blogRouter } = require("./modules/blog/blog.routes");
+const { caseStudiesRouter } = require("./modules/case-studies/case-studies.routes");
+const { chambersRouter } = require("./modules/chambers/chambers.routes");
+const { compoundersRouter } = require("./modules/compounders/compounders.routes");
+const { documentsRouter } = require("./modules/documents/documents.routes");
+const { expertiseRouter } = require("./modules/expertise/expertise.routes");
+const { faqRouter } = require("./modules/faq/faq.routes");
+const { feesRouter } = require("./modules/fees/fees.routes");
+const { financeRouter } = require("./modules/finance/finance.routes");
+const { healthVideosRouter } = require("./modules/health-videos/health-videos.routes");
+const { homeServicesRouter } = require("./modules/home-services/home-services.routes");
+const { messagesRouter } = require("./modules/messages/messages.routes");
+const { notificationsRouter } = require("./modules/notifications/notifications.routes");
+const { patientsRouter } = require("./modules/patients/patients.routes");
+const { reviewsRouter } = require("./modules/reviews/reviews.routes");
+const { servicesRouter } = require("./modules/services/services.routes");
+const { settingsRouter } = require("./modules/settings/settings.routes");
+
+const apiRouter = Router();
+
+apiRouter.use("/auth", authRouter);
+apiRouter.use("/compounders", compoundersRouter);
+apiRouter.use("/patients", patientsRouter);
+apiRouter.use("/appointments", appointmentsRouter);
+apiRouter.use("/documents", documentsRouter);
+apiRouter.use("/notifications", notificationsRouter);
+apiRouter.use("/messages", messagesRouter);
+apiRouter.use("/finance", financeRouter);
+apiRouter.use("/about", aboutRouter);
+apiRouter.use("/blog", blogRouter);
+apiRouter.use("/health-videos", healthVideosRouter);
+apiRouter.use("/case-studies", caseStudiesRouter);
+apiRouter.use("/services", servicesRouter);
+apiRouter.use("/home-services", homeServicesRouter);
+apiRouter.use("/expertise", expertiseRouter);
+apiRouter.use("/fees", feesRouter);
+apiRouter.use("/chambers", chambersRouter);
+apiRouter.use("/reviews", reviewsRouter);
+apiRouter.use("/faq", faqRouter);
+apiRouter.use("/settings", settingsRouter);
+
+module.exports = { apiRouter };

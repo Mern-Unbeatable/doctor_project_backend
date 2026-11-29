@@ -1,0 +1,833 @@
+// Bilingual website copy is JSON: { "en": string, "bn": string }.
+// Repeatable "one item per line" fields are arrays of that object.
+// Image descriptions use the same shape.
+// Names, phone numbers, chat, clinical notes, and money amounts stay single values.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// Dashboard language. Website fields keep both languages on the same row.
+enum Locale {
+  EN
+  BN
+}
+
+enum Role {
+  DOCTOR
+  PATIENT
+  COMPOUNDER
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum BloodGroup {
+  A_POSITIVE
+  A_NEGATIVE
+  B_POSITIVE
+  B_NEGATIVE
+  AB_POSITIVE
+  AB_NEGATIVE
+  O_POSITIVE
+  O_NEGATIVE
+}
+
+enum DayOfWeek {
+  SUNDAY
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+}
+
+/// OFFLINE visits the chamber. ONLINE is a video consultation.
+enum ConsultationType {
+  OFFLINE
+  ONLINE
+}
+
+enum CompounderStatus {
+  ACTIVE
+  INACTIVE
+}
+
+/// Areas a doctor can open for a compounder.
+/// Messages, Finance, and Clinic Settings start closed.
+/// Creating compounders is doctor-only and is not one of these areas.
+enum PermissionArea {
+  DASHBOARD
+  APPOINTMENTS
+  PATIENTS
+  PATIENT_CARE
+  NOTIFICATIONS
+  ABOUT
+  PUBLICATIONS
+  SERVICES
+  EXPERTISE
+  FEES
+  PRACTICE_INFO
+  MESSAGES
+  FINANCE
+  CLINIC_SETTINGS
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+}
+
+enum AppointmentSource {
+  WEBSITE
+  CLINIC
+}
+
+enum DocumentType {
+  PRESCRIPTION
+  MEDICAL_REPORT
+  DOCUMENT
+  DOCUMENT_IMAGE
+}
+
+enum NotificationType {
+  PRESCRIPTION_READY
+  APPOINTMENT
+  GENERAL
+}
+
+enum IncomeChannel {
+  CHAMBER
+  ONLINE
+}
+
+enum BlogSectionKind {
+  TEXT
+  LIST
+  IMAGE_LIST
+}
+
+enum CaseStudyPlacement {
+  MAIN
+  CLOSING
+}
+
+enum ExpertiseSectionKind {
+  TEXT
+  IMAGE_LIST
+}
+
+enum SocialPlacement {
+  CONTACT
+  FOOTER
+}
+
+enum SocialNetwork {
+  X
+  FACEBOOK
+  INSTAGRAM
+  YOUTUBE
+  LINKEDIN
+  WHATSAPP
+  TIKTOK
+  OTHER
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  role         Role
+  email        String?  @unique
+  /// E.164 number, for example +8801680092067.
+  phone        String?  @unique
+  countryCode  String?
+  /// Never send this to clients. Phone sign-in can leave it empty and use a one-time code.
+  passwordHash String?
+  locale       Locale   @default(EN)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  doctorProfile       DoctorProfile?
+  compounderProfile   CompounderProfile?
+  patientRecord       Patient?          @relation("PatientAccount")
+  sessions            Session[]
+  messages            Message[]
+  uploadedDocuments   PatientDocument[] @relation("DocumentUploader")
+  createdAppointments Appointment[]     @relation("AppointmentCreator")
+  incomeEntries       IncomeEntry[]     @relation("IncomeCreator")
+
+  @@index([role])
+}
+
+/// The signed-in doctor. Clinic content belongs to this profile.
+model DoctorProfile {
+  id               String   @id @db.Uuid
+  fullName         String
+  specialty        String
+  photoUrl         String?
+  photoAlt         Json?
+  availableForCall Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user User @relation(fields: [id], references: [id], onDelete: Cascade)
+
+  compounders    CompounderProfile[]
+  patients       Patient[]
+  appointments   Appointment[]
+  aboutPage      AboutPage?
+  blogPosts      BlogPost[]
+  healthVideos   HealthVideo[]
+  caseStudies    CaseStudy[]
+  services       Service[]
+  homeServices   HomeService[]
+  expertiseAreas ExpertiseArea[]
+  feePlans       FeePlan[]
+  chambers       Chamber[]
+  reviews        Review[]
+  faqs           Faq[]
+  clinicSettings ClinicSettings?
+  incomeEntries  IncomeEntry[]
+  conversations  Conversation[]
+}
+
+model CompounderProfile {
+  id        String            @id @db.Uuid
+  doctorId  String            @db.Uuid
+  fullName  String
+  status    CompounderStatus  @default(ACTIVE)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  user        User                    @relation(fields: [id], references: [id], onDelete: Cascade)
+  doctor      DoctorProfile           @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  permissions CompounderPermission[]
+
+  @@index([doctorId])
+}
+
+model CompounderPermission {
+  id           String         @id @default(uuid()) @db.Uuid
+  compounderId String         @db.Uuid
+  area         PermissionArea
+  allowed      Boolean
+  updatedAt    DateTime       @updatedAt
+
+  compounder CompounderProfile @relation(fields: [compounderId], references: [id], onDelete: Cascade)
+
+  @@unique([compounderId, area])
+}
+
+/// Sign-in stays active for 15 days.
+model Session {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  tokenHash String   @unique
+  expiresAt DateTime
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model PhoneOtp {
+  id         String    @id @default(uuid()) @db.Uuid
+  phone      String
+  codeHash   String
+  expiresAt  DateTime
+  consumedAt DateTime?
+  attempts   Int       @default(0)
+  createdAt  DateTime  @default(now())
+
+  @@index([phone, createdAt])
+}
+
+/// Clinical record for one doctor's patient.
+/// The same row backs the patient portal once userId is set.
+/// Profile completion counts photo, full name, date of birth, gender, blood group,
+/// email, address, and emergency contact. The sign-in mobile number is not one of the eight.
+model Patient {
+  id       String  @id @default(uuid()) @db.Uuid
+  doctorId String  @db.Uuid
+  userId   String? @unique @db.Uuid
+
+  fullName    String
+  age         Int?
+  dateOfBirth DateTime? @db.Date
+  gender      Gender?
+  bloodGroup  BloodGroup?
+
+  phone                   String?
+  email                   String?
+  address                 String?
+  emergencyContactName    String?
+  emergencyContactPhone   String?
+  photoUrl                String?
+
+  mainCondition    String?
+  consultationType ConsultationType @default(OFFLINE)
+  /// Typed on the patient form, including visits from before this system.
+  visitCount       Int              @default(0)
+  lastVisit        DateTime?        @db.Date
+  notes            String?          @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  doctor        DoctorProfile  @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  account       User?          @relation("PatientAccount", fields: [userId], references: [id], onDelete: SetNull)
+  appointments  Appointment[]
+  documents     PatientDocument[]
+  notifications Notification[]
+  conversation  Conversation?
+
+  @@unique([doctorId, phone])
+  @@unique([doctorId, email])
+  @@index([doctorId, fullName])
+}
+
+model Appointment {
+  id          String  @id @default(uuid()) @db.Uuid
+  doctorId    String  @db.Uuid
+  patientId   String? @db.Uuid
+  createdById String? @db.Uuid
+
+  patientName String
+  phone       String?
+  email       String?
+  /// Kept so the appointments list does not change when a service is renamed.
+  serviceLabel  String
+  serviceId     String? @db.Uuid
+  homeServiceId String? @db.Uuid
+  chamberId     String? @db.Uuid
+
+  appointmentDate DateTime          @db.Date
+  /// 24-hour HH:mm. Empty until the clinic confirms a time.
+  appointmentTime String?
+  status          AppointmentStatus @default(PENDING)
+  source          AppointmentSource @default(CLINIC)
+  notes           String?           @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  doctor      DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  patient     Patient?      @relation(fields: [patientId], references: [id], onDelete: SetNull)
+  createdBy   User?         @relation("AppointmentCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  service     Service?      @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  homeService HomeService?  @relation(fields: [homeServiceId], references: [id], onDelete: SetNull)
+  chamber     Chamber?      @relation(fields: [chamberId], references: [id], onDelete: SetNull)
+
+  @@index([doctorId, status])
+  @@index([doctorId, appointmentDate])
+  @@index([patientId])
+}
+
+model PatientDocument {
+  id           String       @id @default(uuid()) @db.Uuid
+  patientId    String       @db.Uuid
+  uploadedById String?      @db.Uuid
+  name         String
+  type         DocumentType
+  fileUrl      String
+  fileName     String
+  mimeType     String
+  sizeBytes    Int
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  patient       Patient        @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  uploadedBy    User?          @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  notifications Notification[]
+
+  @@index([patientId, createdAt])
+  @@index([patientId, type])
+}
+
+model Notification {
+  id         String           @id @default(uuid()) @db.Uuid
+  patientId  String           @db.Uuid
+  type       NotificationType
+  title      Json
+  body       Json
+  documentId String?          @db.Uuid
+  readAt     DateTime?
+  createdAt  DateTime         @default(now())
+
+  patient  Patient          @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  document PatientDocument? @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([patientId, readAt])
+  @@index([patientId, createdAt])
+}
+
+model Conversation {
+  id        String   @id @default(uuid()) @db.Uuid
+  doctorId  String   @db.Uuid
+  patientId String   @unique @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  doctor   DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  patient  Patient       @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@index([doctorId])
+}
+
+model Message {
+  id             String    @id @default(uuid()) @db.Uuid
+  conversationId String    @db.Uuid
+  senderId       String    @db.Uuid
+  body           String    @db.Text
+  createdAt      DateTime  @default(now())
+  readAt         DateTime?
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation(fields: [senderId], references: [id], onDelete: Restrict)
+
+  @@index([conversationId, createdAt])
+}
+
+/// Figures the clinic types in. Day, week, and month charts sum these rows.
+model IncomeEntry {
+  id          String        @id @default(uuid()) @db.Uuid
+  doctorId    String        @db.Uuid
+  createdById String        @db.Uuid
+  channel     IncomeChannel
+  chamberId   String?       @db.Uuid
+  amount      Decimal       @db.Decimal(12, 2)
+  currency    String        @default("USD")
+  occurredOn  DateTime      @db.Date
+  note        String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  doctor    DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  createdBy User          @relation("IncomeCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  chamber   Chamber?      @relation(fields: [chamberId], references: [id], onDelete: SetNull)
+
+  @@index([doctorId, occurredOn])
+  @@index([doctorId, channel])
+}
+
+/// Public About page. The editor saves every section together, in English and Bangla.
+/// The stepper has six sections. The first five are the screens shown; extra* holds the sixth.
+model AboutPage {
+  id       String @id @default(uuid()) @db.Uuid
+  doctorId String @unique @db.Uuid
+
+  pageTitle        Json    @default("{\"en\":\"\",\"bn\":\"\"}")
+  firstParagraph   Json    @default("{\"en\":\"\",\"bn\":\"\"}")
+  secondParagraph  Json    @default("{\"en\":\"\",\"bn\":\"\"}")
+  heroImageUrl     String?
+  heroImageAlt     Json?
+
+  educationHeading  Json    @default("{\"en\":\"\",\"bn\":\"\"}")
+  educationIntro    Json    @default("{\"en\":\"\",\"bn\":\"\"}")
+  educationImageUrl String?
+  educationImageAlt Json?
+  /// LocalizedString[]
+  qualifications    Json    @default("[]")
+
+  expertiseHeading  Json    @default("{\"en\":\"\",\"bn\":\"\"}")
+  expertiseIntro    Json    @default("{\"en\":\"\",\"bn\":\"\"}")
+  expertiseImageUrl String?
+  expertiseImageAlt Json?
+  /// LocalizedString[]
+  expertiseItems    Json    @default("[]")
+
+  whyHeading Json @default("{\"en\":\"\",\"bn\":\"\"}")
+  whyLine1   Json @default("{\"en\":\"\",\"bn\":\"\"}")
+  whyLine2   Json @default("{\"en\":\"\",\"bn\":\"\"}")
+
+  treatmentHeading Json @default("{\"en\":\"\",\"bn\":\"\"}")
+  /// Paragraphs separated by a blank line, in each language.
+  treatmentBody    Json @default("{\"en\":\"\",\"bn\":\"\"}")
+
+  extraHeading  Json    @default("{\"en\":\"\",\"bn\":\"\"}")
+  extraBody     Json    @default("{\"en\":\"\",\"bn\":\"\"}")
+  extraImageUrl String?
+  extraImageAlt Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  doctor   DoctorProfile  @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  whyCards AboutWhyCard[]
+}
+
+model AboutWhyCard {
+  id          String @id @default(uuid()) @db.Uuid
+  aboutPageId String @db.Uuid
+  /// Icon key from the editor, such as "hand-and-heart" or "shield".
+  icon        String
+  title       Json   @default("{\"en\":\"\",\"bn\":\"\"}")
+  text        Json   @default("{\"en\":\"\",\"bn\":\"\"}")
+  sortOrder   Int
+
+  aboutPage AboutPage @relation(fields: [aboutPageId], references: [id], onDelete: Cascade)
+
+  @@index([aboutPageId, sortOrder])
+}
+
+model BlogPost {
+  id           String   @id @default(uuid()) @db.Uuid
+  doctorId     String   @db.Uuid
+  slug         String
+  titleBold    Json     @default("{\"en\":\"\",\"bn\":\"\"}")
+  /// Empty when the headline is a single phrase.
+  titleLight   Json?
+  publishedOn  DateTime @db.Date
+  imageUrl     String?
+  imageAlt     Json?
+  introduction Json     @default("{\"en\":\"\",\"bn\":\"\"}")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  doctor   DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  sections BlogSection[]
+
+  @@unique([doctorId, slug])
+  @@index([doctorId, publishedOn])
+}
+
+model BlogSection {
+  id        String          @id @default(uuid()) @db.Uuid
+  postId    String          @db.Uuid
+  kind      BlogSectionKind
+  sortOrder Int
+  heading   Json?
+  body      Json?
+  /// LocalizedString[]
+  items     Json?
+  imageUrl  String?
+  imageAlt  Json?
+
+  post BlogPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([postId, sortOrder])
+}
+
+model HealthVideo {
+  id         String   @id @default(uuid()) @db.Uuid
+  doctorId   String   @db.Uuid
+  title      Json     @default("{\"en\":\"\",\"bn\":\"\"}")
+  /// A normal YouTube link or a Shorts link.
+  youtubeUrl String
+  imageUrl   String?
+  imageAlt   Json?
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  doctor DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([doctorId, sortOrder])
+}
+
+model CaseStudy {
+  id                  String   @id @default(uuid()) @db.Uuid
+  doctorId            String   @db.Uuid
+  slug                String
+  title               Json     @default("{\"en\":\"\",\"bn\":\"\"}")
+  imageUrl            String?
+  imageAlt            Json?
+  treatmentHeading    Json     @default("{\"en\":\"\",\"bn\":\"\"}")
+  treatmentLead       Json     @default("{\"en\":\"\",\"bn\":\"\"}")
+  /// LocalizedString[]
+  treatmentItems      Json     @default("[]")
+  treatmentImageUrl   String?
+  treatmentImageAlt   Json?
+  sortOrder           Int      @default(0)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  doctor   DoctorProfile      @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  sections CaseStudySection[]
+
+  @@unique([doctorId, slug])
+  @@index([doctorId, sortOrder])
+}
+
+model CaseStudySection {
+  id          String              @id @default(uuid()) @db.Uuid
+  caseStudyId String              @db.Uuid
+  placement   CaseStudyPlacement
+  sortOrder   Int
+  heading     Json?
+  body        Json?
+  /// LocalizedString[]
+  items       Json?
+  imageUrl    String?
+  imageAlt    Json?
+
+  caseStudy CaseStudy @relation(fields: [caseStudyId], references: [id], onDelete: Cascade)
+
+  @@index([caseStudyId, placement, sortOrder])
+}
+
+model Service {
+  id       String @id @default(uuid()) @db.Uuid
+  doctorId String @db.Uuid
+  slug     String
+  name     Json   @default("{\"en\":\"\",\"bn\":\"\"}")
+  imageUrl String?
+  imageAlt Json?
+
+  /// Paragraphs separated by a blank line, in each language.
+  introduction  Json @default("{\"en\":\"\",\"bn\":\"\"}")
+  /// LocalizedString[]. What this service includes.
+  includedItems Json @default("[]")
+
+  /// LocalizedString[]. Who this service is for.
+  audienceItems    Json    @default("[]")
+  audienceImageUrl String?
+  audienceImageAlt Json?
+
+  consultationApproach       Json  @default("{\"en\":\"\",\"bn\":\"\"}")
+  consultationApproachSecond Json?
+
+  whyHeading  Json    @default("{\"en\":\"\",\"bn\":\"\"}")
+  /// LocalizedString[]
+  whyItems    Json    @default("[]")
+  whyImageUrl String?
+  whyImageAlt Json?
+
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  doctor       DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  appointments Appointment[]
+
+  @@unique([doctorId, slug])
+  @@index([doctorId, sortOrder])
+}
+
+/// Also listed in the booking form service dropdown.
+model HomeService {
+  id        String   @id @default(uuid()) @db.Uuid
+  doctorId  String   @db.Uuid
+  title     Json     @default("{\"en\":\"\",\"bn\":\"\"}")
+  imageUrl  String?
+  imageAlt  Json?
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  doctor       DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  appointments Appointment[]
+
+  @@index([doctorId, sortOrder])
+}
+
+model ExpertiseArea {
+  id              String   @id @default(uuid()) @db.Uuid
+  doctorId        String   @db.Uuid
+  slug            String
+  title           Json     @default("{\"en\":\"\",\"bn\":\"\"}")
+  imageUrl        String?
+  imageAlt        Json?
+  introduction    Json     @default("{\"en\":\"\",\"bn\":\"\"}")
+  closingHeading  Json?
+  closingText     Json?
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  doctor   DoctorProfile      @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  sections ExpertiseSection[]
+
+  @@unique([doctorId, slug])
+  @@index([doctorId, sortOrder])
+}
+
+model ExpertiseSection {
+  id          String               @id @default(uuid()) @db.Uuid
+  expertiseId String               @db.Uuid
+  kind        ExpertiseSectionKind
+  sortOrder   Int
+  heading     Json?
+  body        Json?
+  /// LocalizedString[]
+  items       Json?
+  imageUrl    String?
+  imageAlt    Json?
+
+  expertise ExpertiseArea @relation(fields: [expertiseId], references: [id], onDelete: Cascade)
+
+  @@index([expertiseId, sortOrder])
+}
+
+model FeePlan {
+  id                String           @id @default(uuid()) @db.Uuid
+  doctorId          String           @db.Uuid
+  name              Json             @default("{\"en\":\"\",\"bn\":\"\"}")
+  type              ConsultationType
+  /// Price as typed, including the currency sign, for example $70.
+  priceText         String
+  perLabel          Json             @default("{\"en\":\"\",\"bn\":\"\"}")
+  shortDescription  Json?
+  duration          Json?
+  /// At most one highlighted plan for each doctor and visit type. Enforced when a plan is saved.
+  highlighted       Boolean          @default(false)
+  showOnWebsite     Boolean          @default(true)
+  listHeading       Json?
+  /// LocalizedString[]
+  includedItems     Json             @default("[]")
+  buttonText        Json             @default("{\"en\":\"Book Appointment\",\"bn\":\"অ্যাপয়েন্টমেন্ট বুক করুন\"}")
+  sortOrder         Int              @default(0)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  doctor DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([doctorId, type])
+  @@index([doctorId, sortOrder])
+}
+
+model Chamber {
+  id             String     @id @default(uuid()) @db.Uuid
+  doctorId       String     @db.Uuid
+  name           Json       @default("{\"en\":\"\",\"bn\":\"\"}")
+  address        Json       @default("{\"en\":\"\",\"bn\":\"\"}")
+  /// Offline fee as typed, including the currency sign.
+  offlineFeeText String
+  openDays       DayOfWeek[] @default([])
+  /// 24-hour HH:mm.
+  opensAt        String
+  closesAt       String
+  imageUrl       String?
+  imageAlt       Json?
+  sortOrder      Int        @default(0)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  doctor       DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  appointments Appointment[]
+  incomeEntries IncomeEntry[]
+
+  @@index([doctorId, sortOrder])
+}
+
+model Review {
+  id          String   @id @default(uuid()) @db.Uuid
+  doctorId    String   @db.Uuid
+  body        Json     @default("{\"en\":\"\",\"bn\":\"\"}")
+  patientName String
+  label       Json?
+  /// Whole number from 1 to 5.
+  rating      Int
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  doctor DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([doctorId, sortOrder])
+}
+
+model Faq {
+  id        String   @id @default(uuid()) @db.Uuid
+  doctorId  String   @db.Uuid
+  question  Json     @default("{\"en\":\"\",\"bn\":\"\"}")
+  answer    Json     @default("{\"en\":\"\",\"bn\":\"\"}")
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  doctor DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([doctorId, sortOrder])
+}
+
+/// Contact details, hours, video-visit times, and social links.
+/// Text the public site shows is stored in English and Bangla.
+model ClinicSettings {
+  id       String @id @default(uuid()) @db.Uuid
+  doctorId String @unique @db.Uuid
+
+  clinicEmail   String      @default("")
+  clinicPhone   String      @default("")
+  onlineFeeText String      @default("")
+  onlineOpenDays DayOfWeek[] @default([])
+  /// 24-hour HH:mm.
+  onlineOpensAt  String     @default("")
+  onlineClosesAt String     @default("")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  doctor              DoctorProfile         @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  addresses           ClinicAddress[]
+  openingHours        OpeningHourRow[]
+  appointmentTimings  AppointmentTimingRow[]
+  socialLinks         SocialLink[]
+}
+
+model ClinicAddress {
+  id         String @id @default(uuid()) @db.Uuid
+  settingsId String @db.Uuid
+  line       Json   @default("{\"en\":\"\",\"bn\":\"\"}")
+  sortOrder  Int
+
+  settings ClinicSettings @relation(fields: [settingsId], references: [id], onDelete: Cascade)
+
+  @@index([settingsId, sortOrder])
+}
+
+/// Display rows on the contact page, separate from a chamber's weekly clock times.
+model OpeningHourRow {
+  id         String @id @default(uuid()) @db.Uuid
+  settingsId String @db.Uuid
+  daysLabel  Json   @default("{\"en\":\"\",\"bn\":\"\"}")
+  hoursLabel Json   @default("{\"en\":\"\",\"bn\":\"\"}")
+  sortOrder  Int
+
+  settings ClinicSettings @relation(fields: [settingsId], references: [id], onDelete: Cascade)
+
+  @@index([settingsId, sortOrder])
+}
+
+/// Display table on the booking page: days, place, and timing.
+model AppointmentTimingRow {
+  id         String @id @default(uuid()) @db.Uuid
+  settingsId String @db.Uuid
+  daysLabel  Json   @default("{\"en\":\"\",\"bn\":\"\"}")
+  placeLabel Json   @default("{\"en\":\"\",\"bn\":\"\"}")
+  timingLabel Json  @default("{\"en\":\"\",\"bn\":\"\"}")
+  sortOrder  Int
+
+  settings ClinicSettings @relation(fields: [settingsId], references: [id], onDelete: Cascade)
+
+  @@index([settingsId, sortOrder])
+}
+
+model SocialLink {
+  id         String          @id @default(uuid()) @db.Uuid
+  settingsId String          @db.Uuid
+  placement  SocialPlacement
+  network    SocialNetwork
+  label      Json            @default("{\"en\":\"\",\"bn\":\"\"}")
+  url        String
+  sortOrder  Int
+
+  settings ClinicSettings @relation(fields: [settingsId], references: [id], onDelete: Cascade)
+
+  @@index([settingsId, placement, sortOrder])
+}

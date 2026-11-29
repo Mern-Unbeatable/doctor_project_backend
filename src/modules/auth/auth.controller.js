@@ -1,0 +1,52 @@
+const { HttpError } = require("../../shared/http/errors");
+const authService = require("./auth.service");
+const { parseLogin, parseProfile } = require("./auth.validation");
+
+async function login(req, res, next) {
+  try {
+    const body = parseLogin(req.body, req.locale);
+    const result = await authService.login({
+      phone: body.phone,
+      otp: body.otp,
+      locale: req.locale,
+      userAgent: req.get("user-agent"),
+    });
+    res.json(result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function requireAuth(req, _res, next) {
+  try {
+    const header = req.get("authorization") || "";
+    const match = /^Bearer\s+(\S+)$/i.exec(header);
+    if (!match) {
+      throw new HttpError(401, req.locale === "bn" ? "আবার লগইন করুন।" : "Sign in required.");
+    }
+    req.authUser = await authService.userFromToken(match[1], req.locale);
+    next();
+  } catch (error) {
+    next(error);
+  }
+}
+
+function getProfile(req, res, next) {
+  try {
+    res.json(authService.serializeProfile(req.authUser, req.locale));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function updateProfile(req, res, next) {
+  try {
+    const body = parseProfile(req.authUser.role, req.body, req.locale);
+    const profile = await authService.updateProfile(req.authUser, body, req.locale);
+    res.json(profile);
+  } catch (error) {
+    next(error);
+  }
+}
+
+module.exports = { login, requireAuth, getProfile, updateProfile };
