@@ -3,6 +3,13 @@ const { z } = require("zod");
 
 dotenv.config();
 
+const defaultOrigins = [
+  "http://localhost:5173",
+  "http://localhost:5174",
+  "http://doctor.maktechgroup.tech",
+  "https://doctor.maktechgroup.tech",
+];
+
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().positive().default(3000),
@@ -15,7 +22,7 @@ const envSchema = z.object({
         ?.split(",")
         .map((item) => item.trim())
         .filter(Boolean);
-      return items && items.length > 0 ? items : undefined;
+      return items && items.length > 0 ? items : defaultOrigins;
     }),
 });
 
