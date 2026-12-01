@@ -24,6 +24,15 @@ const envSchema = z.object({
         .filter(Boolean);
       return items && items.length > 0 ? items : defaultOrigins;
     }),
+  PUBLIC_BASE_URL: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => {
+      if (!value) return "";
+      return value.replace(/\/$/, "");
+    })
+    .refine((value) => value === "" || z.string().url().safeParse(value).success),
 });
 
 const parsed = envSchema.safeParse(process.env);

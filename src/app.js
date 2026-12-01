@@ -1,3 +1,4 @@
+const path = require("path");
 const cors = require("cors");
 const express = require("express");
 const helmet = require("helmet");
@@ -10,8 +11,13 @@ const { prisma } = require("./shared/lib/prisma");
 
 function createApp() {
   const app = express();
+  app.set("trust proxy", 1);
 
-  app.use(helmet());
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: "cross-origin" },
+    }),
+  );
   app.use(
     cors({
       origin: env.CORS_ORIGIN,
@@ -22,10 +28,11 @@ function createApp() {
   );
   app.use(localeMiddleware);
   app.use(express.json({ limit: "2mb" }));
+  app.use("/uploads", express.static(path.join(process.cwd(), "uploads")));
 
   app.get("/", (req, res) => {
     res.json({
-      message: "Doctore api is running",
+      message: "Doctor api is running",
       status: "ok",
     });
   });
