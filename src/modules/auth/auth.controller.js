@@ -24,6 +24,7 @@ async function requireAuth(req, _res, next) {
     if (!match) {
       throw new HttpError(401, req.locale === "bn" ? "আবার লগইন করুন।" : "Sign in required.");
     }
+    req.authToken = match[1];
     req.authUser = await authService.userFromToken(match[1], req.locale);
     next();
   } catch (error) {
@@ -49,4 +50,12 @@ async function updateProfile(req, res, next) {
   }
 }
 
-module.exports = { login, requireAuth, getProfile, updateProfile };
+async function logout(req, res, next) {
+  try {
+    res.json(await authService.logout(req.authToken, req.locale));
+  } catch (error) {
+    next(error);
+  }
+}
+
+module.exports = { login, logout, requireAuth, getProfile, updateProfile };

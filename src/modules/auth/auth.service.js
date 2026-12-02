@@ -170,6 +170,12 @@ async function userFromToken(token, locale) {
   return session.user;
 }
 
+async function logout(token, locale) {
+  const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+  await prisma.session.deleteMany({ where: { tokenHash } });
+  return { message: text(locale, "Signed out.", "লগআউট হয়েছে।") };
+}
+
 async function updateProfile(user, body, locale) {
   try {
     return await writeProfile(user, body, locale);
@@ -236,6 +242,7 @@ async function writeProfile(user, body, locale) {
 
 module.exports = {
   login,
+  logout,
   userFromToken,
   serializeProfile,
   updateProfile,
