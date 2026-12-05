@@ -90,19 +90,7 @@ async function removeStoredImage(imageUrl) {
   await fs.unlink(full).catch(() => {});
 }
 
-function uploadImage(fieldName = "image") {
-  const parser = multer({
-    storage: multer.memoryStorage(),
-    limits: { fileSize: 5 * 1024 * 1024, files: 1 },
-    fileFilter(req, file, callback) {
-      if (!imageExtension(file)) {
-        callback(new HttpError(400, req.locale === "bn" ? IMAGE_MESSAGE.bn : IMAGE_MESSAGE.en));
-        return;
-      }
-      callback(null, true);
-    },
-  }).single(fieldName);
-
+function uploadParser(parser) {
   return function uploadMiddleware(req, _res, next) {
     const type = req.headers["content-type"] || "";
     if (!type.toLowerCase().includes("multipart/form-data")) {
@@ -133,8 +121,31 @@ function uploadImage(fieldName = "image") {
   };
 }
 
+function imageParser(files) {
+  return multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 5 * 1024 * 1024, files },
+    fileFilter(req, file, callback) {
+      if (!imageExtension(file)) {
+        callback(new HttpError(400, req.locale === "bn" ? IMAGE_MESSAGE.bn : IMAGE_MESSAGE.en));
+        return;
+      }
+      callback(null, true);
+    },
+  });
+}
+
+function uploadImage(fieldName = "image") {
+  return uploadParser(imageParser(1).single(fieldName));
+}
+
+function uploadImages(fieldNames) {
+  return uploadParser(imageParser(fieldNames.length).fields(fieldNames.map((name) => ({ name, maxCount: 1 }))));
+}
+
 module.exports = {
   uploadImage,
+  uploadImages,
   saveImage,
   removeStoredImage,
   ownImageUrl,
