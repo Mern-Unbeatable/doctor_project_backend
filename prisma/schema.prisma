@@ -118,6 +118,11 @@ enum BlogSectionKind {
   IMAGE_LIST
 }
 
+enum BlogImageSide {
+  LEFT
+  RIGHT
+}
+
 enum CaseStudyPlacement {
   MAIN
   CLOSING
@@ -426,7 +431,8 @@ model IncomeEntry {
 }
 
 /// Public About page. The editor saves every section together, in English and Bangla.
-/// The stepper has six sections. The first five are the screens shown; extra* holds the sixth.
+/// The stepper has six sections. extra* is "Where I see patients". The online card title and
+/// second line are stored here. Chamber cards and the online fee and hours come from elsewhere.
 model AboutPage {
   id       String @id @default(uuid()) @db.Uuid
   doctorId String @unique @db.Uuid
@@ -463,6 +469,10 @@ model AboutPage {
   extraBody     Json    @default("{\"en\":\"\",\"bn\":\"\"}")
   extraImageUrl String?
   extraImageAlt Json?
+  /// Title on the online visit card. The fee and hours come from clinic settings.
+  onlineCardTitle Json @default("{\"en\":\"\",\"bn\":\"\"}")
+  /// Second line on the online visit card.
+  onlineCardLine  Json?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -517,6 +527,10 @@ model BlogSection {
   items     Json?
   imageUrl  String?
   imageAlt  Json?
+  /// Sentence after the list. The lead-in sentence is body.
+  closingText Json?
+  /// Image sections only. The form default is Right.
+  imageSide   BlogImageSide?
 
   post BlogPost @relation(fields: [postId], references: [id], onDelete: Cascade)
 
