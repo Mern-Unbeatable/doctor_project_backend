@@ -143,9 +143,15 @@ function uploadImages(fieldNames) {
   return uploadParser(imageParser(fieldNames.length).fields(fieldNames.map((name) => ({ name, maxCount: 1 }))));
 }
 
+function uploadNamedImages(fields) {
+  const total = fields.reduce((sum, field) => sum + field.maxCount, 0);
+  return uploadParser(imageParser(total).fields(fields));
+}
+
 module.exports = {
   uploadImage,
   uploadImages,
+  uploadNamedImages,
   saveImage,
   removeStoredImage,
   ownImageUrl,

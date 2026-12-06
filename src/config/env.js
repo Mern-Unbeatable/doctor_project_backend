@@ -6,6 +6,7 @@ dotenv.config();
 const defaultOrigins = [
   "http://localhost:5173",
   "http://localhost:5174",
+  "http://localhost:4321",
   "http://doctor.maktechgroup.tech",
   "https://doctor.maktechgroup.tech",
 ];
