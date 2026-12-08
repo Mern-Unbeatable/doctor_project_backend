@@ -31,9 +31,20 @@ function hasBangla(row) {
   );
 }
 
-function present(row) {
+const CHARGE_TEXT = {
+  NONE: "No charge",
+  FIXED: "Fixed amount for each patient",
+  PERCENT: "Percentage of the amount collected",
+};
+
+function money(value) {
+  const amount = Number(value);
+  return Number.isInteger(amount) ? amount : Math.round(amount * 100) / 100;
+}
+
+function present(row, revealHospital) {
   const openDays = DAY_ORDER.filter((day) => row.openDays.includes(day));
-  return {
+  const chamber = {
     id: row.id,
     doctorId: row.doctorId,
     name: row.name,
@@ -52,6 +63,40 @@ function present(row) {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
+  if (!revealHospital) return chamber;
+  return {
+    ...chamber,
+    hospitalCharge: row.hospitalCharge,
+    hospitalChargeText: CHARGE_TEXT[row.hospitalCharge] || "No charge",
+    hospitalChargeAmount: money(row.hospitalChargeAmount),
+  };
+}
+
+async function hospitalViewerId(user) {
+  if (!user) return null;
+  if (user.role === "DOCTOR" && user.doctorProfile) return user.id;
+  if (user.role === "COMPOUNDER" && user.compounderProfile) {
+    const grant = await prisma.compounderPermission.findUnique({
+      where: {
+        compounderId_area: {
+          compounderId: user.id,
+          area: "PRACTICE_INFO",
+        },
+      },
+    });
+    if (grant && grant.allowed) return user.compounderProfile.doctorId;
+  }
+  return null;
+}
+
+function storedCharge(type, amount) {
+  const hospitalCharge = type || "NONE";
+  if (hospitalCharge === "NONE") return { hospitalCharge, hospitalChargeAmount: 0 };
+  const hospitalChargeAmount = amount === undefined ? 0 : amount;
+  if (hospitalCharge === "PERCENT" && hospitalChargeAmount > 100) {
+    throw new HttpError(400, "hospitalChargeAmount is not valid.");
+  }
+  return { hospitalCharge, hospitalChargeAmount };
 }
 
 async function assertCanEdit(user, locale) {
@@ -83,8 +128,9 @@ function searchWhere(search) {
   };
 }
 
-async function listChambers({ search, page, limit }) {
+async function listChambers(user, { search, page, limit }) {
   const where = searchWhere(search);
+  const viewerId = await hospitalViewerId(user);
   const total = await prisma.chamber.count({ where });
   const rows = await prisma.chamber.findMany({
     where,
@@ -96,7 +142,7 @@ async function listChambers({ search, page, limit }) {
   const showingTo = Math.min(page * limit, total);
 
   return {
-    items: rows.map(present),
+    items: rows.map((row) => present(row, viewerId !== null && row.doctorId === viewerId)),
     page,
     limit,
     total,
@@ -105,10 +151,11 @@ async function listChambers({ search, page, limit }) {
   };
 }
 
-async function getChamber(id, locale) {
+async function getChamber(user, id, locale) {
   const chamber = await prisma.chamber.findUnique({ where: { id } });
   if (!chamber) throw new HttpError(404, text(locale, "Chamber not found.", "চেম্বার পাওয়া যায়নি।"));
-  return present(chamber);
+  const viewerId = await hospitalViewerId(user);
+  return present(chamber, viewerId !== null && chamber.doctorId === viewerId);
 }
 
 function imageValue(body, locale, baseUrl) {
@@ -141,6 +188,7 @@ async function createChamber(user, body, file, locale, baseUrl) {
         name: body.name,
         address: body.address,
         offlineFeeText: body.offlineFeeText,
+        ...storedCharge(body.hospitalCharge, body.hospitalChargeAmount),
         openDays: body.openDays,
         opensAt: body.opensAt,
         closesAt: body.closesAt,
@@ -149,7 +197,7 @@ async function createChamber(user, body, file, locale, baseUrl) {
         sortOrder: last ? last.sortOrder + 1 : 0,
       },
     });
-    return present(chamber);
+    return present(chamber, true);
   } catch (error) {
     if (uploaded) await removeStoredImage(uploaded);
     throw error;
@@ -173,12 +221,20 @@ async function updateChamber(user, id, body, file, locale, baseUrl) {
   try {
     if (file) uploaded = await saveImage(file, "chambers", baseUrl);
     const imageUrl = uploaded || (body.imageUrl !== undefined ? imageValue(body, locale, baseUrl) : existing.imageUrl);
+    const charge =
+      body.hospitalCharge !== undefined || body.hospitalChargeAmount !== undefined
+        ? storedCharge(
+            body.hospitalCharge !== undefined ? body.hospitalCharge : existing.hospitalCharge,
+            body.hospitalChargeAmount !== undefined ? body.hospitalChargeAmount : money(existing.hospitalChargeAmount),
+          )
+        : null;
     const chamber = await prisma.chamber.update({
       where: { id },
       data: {
         ...(body.name !== undefined ? { name: body.name } : {}),
         ...(body.address !== undefined ? { address: body.address } : {}),
         ...(body.offlineFeeText !== undefined ? { offlineFeeText: body.offlineFeeText } : {}),
+        ...(charge ? charge : {}),
         ...(body.openDays !== undefined ? { openDays: body.openDays } : {}),
         ...(body.opensAt !== undefined ? { opensAt: body.opensAt } : {}),
         ...(body.closesAt !== undefined ? { closesAt: body.closesAt } : {}),
@@ -189,7 +245,7 @@ async function updateChamber(user, id, body, file, locale, baseUrl) {
     if (existing.imageUrl && existing.imageUrl !== imageUrl) {
       await removeStoredImage(existing.imageUrl);
     }
-    return present(chamber);
+    return present(chamber, true);
   } catch (error) {
     if (uploaded) await removeStoredImage(uploaded);
     throw error;
@@ -229,7 +285,7 @@ async function moveChamber(user, id, direction, locale) {
   }
 
   const swapIndex = direction === "up" ? index - 1 : index + 1;
-  if (swapIndex < 0 || swapIndex >= rows.length) return present(rows[index]);
+  if (swapIndex < 0 || swapIndex >= rows.length) return present(rows[index], true);
 
   const current = rows[index];
   const neighbor = rows[swapIndex];
@@ -238,7 +294,7 @@ async function moveChamber(user, id, direction, locale) {
     prisma.chamber.update({ where: { id: neighbor.id }, data: { sortOrder: current.sortOrder } }),
   ]);
 
-  return present({ ...current, sortOrder: neighbor.sortOrder });
+  return present({ ...current, sortOrder: neighbor.sortOrder }, true);
 }
 
 module.exports = {

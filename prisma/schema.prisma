@@ -112,6 +112,13 @@ enum IncomeChannel {
   ONLINE
 }
 
+/// Deducted when a payment is recorded. Never shown on the public website.
+enum HospitalChargeType {
+  NONE
+  FIXED
+  PERCENT
+}
+
 enum BlogSectionKind {
   TEXT
   LIST
@@ -408,19 +415,24 @@ model Message {
   @@index([conversationId, createdAt])
 }
 
-/// Figures the clinic types in. Day, week, and month charts sum these rows.
+/// A collection typed on the Finance page. Hospital and net are kept on the row
+/// so a later chamber edit does not change an old payment. Charts sum netAmount.
 model IncomeEntry {
-  id          String        @id @default(uuid()) @db.Uuid
-  doctorId    String        @db.Uuid
-  createdById String        @db.Uuid
-  channel     IncomeChannel
-  chamberId   String?       @db.Uuid
-  amount      Decimal       @db.Decimal(12, 2)
-  currency    String        @default("USD")
-  occurredOn  DateTime      @db.Date
-  note        String?
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
+  id             String        @id @default(uuid()) @db.Uuid
+  doctorId       String        @db.Uuid
+  createdById    String        @db.Uuid
+  channel        IncomeChannel
+  chamberId      String?       @db.Uuid
+  patientName    String        @default("")
+  patientPhone   String?
+  amount         Decimal       @db.Decimal(12, 2)
+  hospitalAmount Decimal       @default(0) @db.Decimal(12, 2)
+  netAmount      Decimal       @default(0) @db.Decimal(12, 2)
+  currency       String        @default("BDT")
+  occurredOn     DateTime      @db.Date
+  note           String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
 
   doctor    DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
   createdBy User          @relation("IncomeCreator", fields: [createdById], references: [id], onDelete: Restrict)
@@ -722,6 +734,9 @@ model Chamber {
   address        Json       @default("{\"en\":\"\",\"bn\":\"\"}")
   /// Offline fee as typed, including the currency sign.
   offlineFeeText String
+  /// Taken from a recorded payment. Never shown on the public website.
+  hospitalCharge       HospitalChargeType @default(NONE)
+  hospitalChargeAmount Decimal            @default(0) @db.Decimal(12, 2)
   openDays       DayOfWeek[] @default([])
   /// 24-hour HH:mm.
   opensAt        String

@@ -101,6 +101,19 @@ const patientUpdateSchema = z
 
 const listQuerySchema = z.object({
   search: z.string().trim().max(200).optional(),
+  consultationType: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value, ctx) => {
+      if (value === undefined || value === "") return undefined;
+      const normalized = value.toUpperCase();
+      if (normalized !== "OFFLINE" && normalized !== "ONLINE") {
+        ctx.addIssue({ code: z.ZodIssueCode.custom });
+        return z.NEVER;
+      }
+      return normalized;
+    }),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(10),
 });

@@ -1,5 +1,6 @@
 const { HttpError } = require("../../shared/http/errors");
 const { publicBase } = require("../../shared/uploads");
+const authService = require("../auth/auth.service");
 const chamberService = require("./chambers.service");
 const { parseChamberBody, parseListQuery, parseMove } = require("./chambers.validation");
 
@@ -12,10 +13,17 @@ function chamberId(req) {
   return req.params.id;
 }
 
+async function reader(req) {
+  const header = req.get("authorization") || "";
+  const match = /^Bearer\s+(\S+)$/i.exec(header);
+  if (!match) return null;
+  return authService.userFromToken(match[1], req.locale);
+}
+
 async function listChambers(req, res, next) {
   try {
     const query = parseListQuery(req.query, req.locale);
-    res.json(await chamberService.listChambers(query));
+    res.json(await chamberService.listChambers(await reader(req), query));
   } catch (error) {
     next(error);
   }
@@ -23,7 +31,7 @@ async function listChambers(req, res, next) {
 
 async function getChamber(req, res, next) {
   try {
-    res.json(await chamberService.getChamber(chamberId(req), req.locale));
+    res.json(await chamberService.getChamber(await reader(req), chamberId(req), req.locale));
   } catch (error) {
     next(error);
   }

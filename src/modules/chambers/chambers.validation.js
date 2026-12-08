@@ -45,6 +45,49 @@ const daysSchema = z
   .max(7)
   .transform((days) => DAYS.filter((day) => days.includes(day)));
 
+const CHARGE_LABELS = {
+  none: "NONE",
+  "no charge": "NONE",
+  fixed: "FIXED",
+  "fixed amount for each patient": "FIXED",
+  percent: "PERCENT",
+  percentage: "PERCENT",
+  "percentage of the amount collected": "PERCENT",
+};
+
+const hospitalChargeSchema = z
+  .string()
+  .trim()
+  .optional()
+  .transform((value, ctx) => {
+    if (value === undefined || value === "") return undefined;
+    const mapped = CHARGE_LABELS[value.toLowerCase()] || value.toUpperCase();
+    if (!["NONE", "FIXED", "PERCENT"].includes(mapped)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom });
+      return z.NEVER;
+    }
+    return mapped;
+  });
+
+const hospitalAmountSchema = z
+  .union([z.string(), z.number()])
+  .optional()
+  .transform((value, ctx) => {
+    if (value === undefined || value === "") return undefined;
+    const amount = Number(value);
+    if (!Number.isFinite(amount) || amount < 0 || amount > 100000000) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom });
+      return z.NEVER;
+    }
+    return Math.round(amount * 100) / 100;
+  });
+
+function refineCharge(value, ctx) {
+  if (value.hospitalCharge === "PERCENT" && value.hospitalChargeAmount !== undefined && value.hospitalChargeAmount > 100) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["hospitalChargeAmount"] });
+  }
+}
+
 const optionalAltSchema = z
   .object({
     en: z.string(),
@@ -58,6 +101,8 @@ const chamberBodySchema = z
     name: localizedStringSchema.refine(hasText),
     address: localizedStringSchema.refine(hasText),
     offlineFeeText: z.string().trim().min(1).max(40),
+    hospitalCharge: hospitalChargeSchema,
+    hospitalChargeAmount: hospitalAmountSchema,
     openDays: daysSchema,
     opensAt: clockSchema,
     closesAt: clockSchema,
@@ -69,6 +114,7 @@ const chamberBodySchema = z
     if (value.closesAt <= value.opensAt) {
       ctx.addIssue({ code: "custom", path: ["closesAt"] });
     }
+    refineCharge(value, ctx);
   });
 
 const chamberUpdateSchema = z
@@ -76,13 +122,16 @@ const chamberUpdateSchema = z
     name: localizedStringSchema.refine(hasText).optional(),
     address: localizedStringSchema.refine(hasText).optional(),
     offlineFeeText: z.string().trim().min(1).max(40).optional(),
+    hospitalCharge: hospitalChargeSchema,
+    hospitalChargeAmount: hospitalAmountSchema,
     openDays: daysSchema.optional(),
     opensAt: clockSchema.optional(),
     closesAt: clockSchema.optional(),
     imageAlt: optionalAltSchema,
     imageUrl: z.string().trim().max(500).nullable().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine(refineCharge);
 
 const listQuerySchema = z.object({
   search: z.string().trim().max(200).optional(),

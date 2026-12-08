@@ -81,8 +81,9 @@ function conflict(error, locale) {
   return new HttpError(409, text(locale, "That patient already exists.", "এই রোগী আগে থেকে আছে।"));
 }
 
-function patientWhere(doctorId, search) {
+function patientWhere(doctorId, search, consultationType) {
   const where = { doctorId };
+  if (consultationType) where.consultationType = consultationType;
   if (search) {
     where.OR = [
       { fullName: { contains: search, mode: "insensitive" } },
@@ -96,7 +97,7 @@ function patientWhere(doctorId, search) {
 
 async function listPatients(user, query, locale) {
   const doctorId = await assertCanEdit(user, locale);
-  const where = patientWhere(doctorId, query.search);
+  const where = patientWhere(doctorId, query.search, query.consultationType);
   const total = await prisma.patient.count({ where });
   const rows = await prisma.patient.findMany({
     where,
@@ -120,7 +121,7 @@ async function exportPatients(user, query, locale) {
   const doctorId = await assertCanEdit(user, locale);
   const [rows, doctor] = await Promise.all([
     prisma.patient.findMany({
-      where: patientWhere(doctorId, query.search),
+      where: patientWhere(doctorId, query.search, query.consultationType),
       orderBy: [{ fullName: "asc" }, { createdAt: "asc" }],
     }),
     prisma.doctorProfile.findUnique({

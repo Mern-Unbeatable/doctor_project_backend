@@ -34,6 +34,10 @@ const envSchema = z.object({
       return value.replace(/\/$/, "");
     })
     .refine((value) => value === "" || z.string().url().safeParse(value).success),
+  // One-to-one audio and video. Empty values leave the call routes unavailable.
+  LIVEKIT_URL: z.string().trim().optional().default(""),
+  LIVEKIT_API_KEY: z.string().trim().optional().default(""),
+  LIVEKIT_API_SECRET: z.string().trim().optional().default(""),
 });
 
 const parsed = envSchema.safeParse(process.env);
