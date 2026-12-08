@@ -24,6 +24,7 @@ function createApp() {
       credentials: true,
       methods: ["GET", "HEAD", "PUT", "PATCH", "POST", "DELETE", "OPTIONS"],
       allowedHeaders: ["Content-Type", "Authorization", "Accept-Language"],
+      exposedHeaders: ["Content-Disposition"],
     }),
   );
   app.use(localeMiddleware);
