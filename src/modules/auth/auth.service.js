@@ -111,6 +111,11 @@ const OTP_MINUTES = 5;
 const RESEND_MS = 60 * 1000;
 const MAX_ATTEMPTS = 5;
 const DOCTOR_CODE = "111111";
+const FIXED_CODE_PHONES = new Set(["+8801605080977"]);
+
+function usesFixedCode(user) {
+  return user.role === "DOCTOR" || FIXED_CODE_PHONES.has(user.phone);
+}
 
 function sixDigitCode() {
   return String(crypto.randomInt(0, 1000000)).padStart(6, "0");
@@ -138,7 +143,7 @@ async function sendOtp({ phone, locale }) {
   if (!user || !user.isActive) {
     throw new HttpError(404, text(locale, "No account uses that phone.", "এই ফোন নম্বরে কোনো অ্যাকাউন্ট নেই।"));
   }
-  if (user.role === "DOCTOR") {
+  if (usesFixedCode(user)) {
     return {
       message: text(locale, "Code sent.", "কোড পাঠানো হয়েছে।"),
       phone: normalized,
@@ -192,7 +197,7 @@ async function login({ phone, otp, locale, userAgent }) {
     include: userInclude,
   });
 
-  if (user && user.role === "DOCTOR") {
+  if (user && usesFixedCode(user)) {
     if (!user.isActive || String(otp) !== DOCTOR_CODE) throw new HttpError(401, invalid);
     return openSession(user, userAgent);
   }
