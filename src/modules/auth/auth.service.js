@@ -111,7 +111,7 @@ const OTP_MINUTES = 5;
 const RESEND_MS = 60 * 1000;
 const MAX_ATTEMPTS = 5;
 const DOCTOR_CODE = "111111";
-const FIXED_CODE_PHONES = new Set(["+8801605080977"]);
+const FIXED_CODE_PHONES = new Set(["+8801605080977", "+8801733333333"]);
 
 function usesFixedCode(user) {
   return user.role === "DOCTOR" || FIXED_CODE_PHONES.has(user.phone);
