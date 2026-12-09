@@ -79,4 +79,19 @@ function downloadDocument(req, res, next) {
   return sendFile(req, res, next, true);
 }
 
-module.exports = { listDocuments, sendDocument, getDocument, viewDocument, downloadDocument };
+async function deleteDocument(req, res, next) {
+  try {
+    res.json(await documentService.deleteDocument(req.authUser, documentId(req), req.locale));
+  } catch (error) {
+    next(error);
+  }
+}
+
+module.exports = {
+  listDocuments,
+  sendDocument,
+  getDocument,
+  viewDocument,
+  downloadDocument,
+  deleteDocument,
+};

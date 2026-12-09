@@ -7,6 +7,7 @@ const { caseStudiesRouter } = require("./modules/case-studies/case-studies.route
 const { chambersRouter } = require("./modules/chambers/chambers.routes");
 const { collectionsRouter } = require("./modules/collections/collections.routes");
 const { compoundersRouter } = require("./modules/compounders/compounders.routes");
+const { dashboardRouter } = require("./modules/dashboard/dashboard.routes");
 const { documentsRouter } = require("./modules/documents/documents.routes");
 const { expertiseRouter } = require("./modules/expertise/expertise.routes");
 const { faqRouter } = require("./modules/faq/faq.routes");
@@ -24,6 +25,7 @@ const { settingsRouter } = require("./modules/settings/settings.routes");
 const apiRouter = Router();
 
 apiRouter.use("/auth", authRouter);
+apiRouter.use("/dashboard", dashboardRouter);
 apiRouter.use("/compounders", compoundersRouter);
 apiRouter.use("/patients", patientsRouter);
 apiRouter.use("/appointments", appointmentsRouter);

@@ -173,6 +173,23 @@ async function openDocument(user, id, locale) {
   return row;
 }
 
+async function deleteDocument(user, id, locale) {
+  const doctorId = await clinicDoctorId(user);
+  if (!doctorId) {
+    throw new HttpError(403, text(locale, "You cannot delete this document.", "আপনি এই ডকুমেন্ট মুছতে পারবেন না।"));
+  }
+  const row = await prisma.patientDocument.findUnique({
+    where: { id },
+    include: { patient: { select: { doctorId: true } } },
+  });
+  if (!row || row.patient.doctorId !== doctorId) {
+    throw new HttpError(404, text(locale, "Document not found.", "ডকুমেন্ট পাওয়া যায়নি।"));
+  }
+  await prisma.patientDocument.delete({ where: { id: row.id } });
+  await removeStoredImage(row.fileUrl);
+  return { message: text(locale, "Document removed.", "ডকুমেন্ট মুছে ফেলা হয়েছে।") };
+}
+
 function requestBase(req) {
   return publicBase(req);
 }
@@ -182,5 +199,6 @@ module.exports = {
   sendDocument,
   getDocument,
   openDocument,
+  deleteDocument,
   requestBase,
 };
