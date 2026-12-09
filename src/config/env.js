@@ -38,6 +38,9 @@ const envSchema = z.object({
   LIVEKIT_URL: z.string().trim().optional().default(""),
   LIVEKIT_API_KEY: z.string().trim().optional().default(""),
   LIVEKIT_API_SECRET: z.string().trim().optional().default(""),
+  // Login text messages. Empty values leave the send-code route unavailable.
+  BULKSMSBD_API_KEY: z.string().trim().optional().default(""),
+  BULKSMSBD_SENDER_ID: z.string().trim().optional().default(""),
 });
 
 const parsed = envSchema.safeParse(process.env);

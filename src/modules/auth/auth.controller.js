@@ -1,6 +1,15 @@
 const { HttpError } = require("../../shared/http/errors");
 const authService = require("./auth.service");
-const { parseLogin, parseProfile } = require("./auth.validation");
+const { parseLogin, parsePhone, parseProfile } = require("./auth.validation");
+
+async function sendOtp(req, res, next) {
+  try {
+    const body = parsePhone(req.body, req.locale);
+    res.json(await authService.sendOtp({ phone: body.phone, locale: req.locale }));
+  } catch (error) {
+    next(error);
+  }
+}
 
 async function login(req, res, next) {
   try {
@@ -58,4 +67,4 @@ async function logout(req, res, next) {
   }
 }
 
-module.exports = { login, logout, requireAuth, getProfile, updateProfile };
+module.exports = { sendOtp, login, logout, requireAuth, getProfile, updateProfile };

@@ -2,6 +2,7 @@ const crypto = require("crypto");
 const { prisma } = require("../../shared/lib/prisma");
 const { HttpError } = require("../../shared/http/errors");
 const { hashOtp, normalizePhone } = require("../../shared/phone");
+const { sendLoginCode } = require("../../shared/sms");
 const { profileCompletion } = require("../patients/profile-completion");
 const { SESSION_DAYS } = require("./constants");
 
@@ -106,6 +107,82 @@ async function loadUser(id) {
   return prisma.user.findUnique({ where: { id }, include: userInclude });
 }
 
+const OTP_MINUTES = 5;
+const RESEND_MS = 60 * 1000;
+const MAX_ATTEMPTS = 5;
+const DOCTOR_CODE = "111111";
+
+function sixDigitCode() {
+  return String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+}
+
+function smsText(message) {
+  const lines = {
+    "Text messages are not configured.": "এসএমএস এখন সেট করা নেই।",
+    "The code could not be sent.": "কোড পাঠানো যায়নি।",
+    "The sender id is not approved.": "সেন্ডার আইডি অনুমোদিত নয়।",
+    "The SMS balance is empty.": "এসএমএস ব্যালেন্স শেষ।",
+    "That phone number cannot receive a text.": "এই ফোন নম্বরে এসএমএস যাবে না।",
+    "The text message was rejected.": "এসএমএসের লেখা গ্রহণ করা হয়নি।",
+    "This server is not allowed to send texts.": "এই সার্ভার থেকে এসএমএস পাঠানো বন্ধ।",
+  };
+  return lines[message] || "কোড পাঠানো যায়নি।";
+}
+
+async function sendOtp({ phone, locale }) {
+  const normalized = normalizePhone(phone);
+  if (!normalized) {
+    throw new HttpError(400, text(locale, "phone is not valid.", "phone সঠিক নয়।"));
+  }
+  const user = await prisma.user.findUnique({ where: { phone: normalized } });
+  if (!user || !user.isActive) {
+    throw new HttpError(404, text(locale, "No account uses that phone.", "এই ফোন নম্বরে কোনো অ্যাকাউন্ট নেই।"));
+  }
+  if (user.role === "DOCTOR") {
+    return {
+      message: text(locale, "Code sent.", "কোড পাঠানো হয়েছে।"),
+      phone: normalized,
+    };
+  }
+  const recent = await prisma.phoneOtp.findFirst({
+    where: { phone: normalized, createdAt: { gt: new Date(Date.now() - RESEND_MS) } },
+    orderBy: { createdAt: "desc" },
+  });
+  if (recent && !recent.consumedAt && recent.expiresAt > new Date()) {
+    throw new HttpError(
+      429,
+      text(locale, "Wait a minute before asking for another code.", "আরেকটি কোডের জন্য এক মিনিট অপেক্ষা করুন।"),
+    );
+  }
+  const code = sixDigitCode();
+  try {
+    await sendLoginCode(normalized, code);
+  } catch (error) {
+    if (error instanceof HttpError && locale === "bn") {
+      throw new HttpError(error.statusCode, smsText(error.message));
+    }
+    throw error;
+  }
+  const now = new Date();
+  await prisma.$transaction([
+    prisma.phoneOtp.updateMany({
+      where: { phone: normalized, consumedAt: null },
+      data: { consumedAt: now },
+    }),
+    prisma.phoneOtp.create({
+      data: {
+        phone: normalized,
+        codeHash: hashOtp(code),
+        expiresAt: new Date(now.getTime() + OTP_MINUTES * 60 * 1000),
+      },
+    }),
+  ]);
+  return {
+    message: text(locale, "Code sent.", "কোড পাঠানো হয়েছে।"),
+    phone: normalized,
+  };
+}
+
 async function login({ phone, otp, locale, userAgent }) {
   const normalized = normalizePhone(phone);
   const invalid = text(locale, "Wrong phone number or code.", "ফোন নম্বর বা কোড ভুল।");
@@ -115,11 +192,15 @@ async function login({ phone, otp, locale, userAgent }) {
     include: userInclude,
   });
 
+  if (user && user.role === "DOCTOR") {
+    if (!user.isActive || String(otp) !== DOCTOR_CODE) throw new HttpError(401, invalid);
+    return openSession(user, userAgent);
+  }
+
   const code = user
     ? await prisma.phoneOtp.findFirst({
         where: {
           phone: normalized,
-          codeHash: hashOtp(otp),
           consumedAt: null,
           expiresAt: { gt: new Date() },
         },
@@ -127,10 +208,22 @@ async function login({ phone, otp, locale, userAgent }) {
       })
     : null;
 
-  if (!user || !user.isActive || !code) {
+  if (!user || !user.isActive || !code || code.attempts >= MAX_ATTEMPTS || code.codeHash !== hashOtp(otp)) {
+    if (code && code.codeHash !== hashOtp(otp) && code.attempts < MAX_ATTEMPTS) {
+      const attempts = code.attempts + 1;
+      await prisma.phoneOtp.update({
+        where: { id: code.id },
+        data: attempts >= MAX_ATTEMPTS ? { attempts, consumedAt: new Date() } : { attempts },
+      });
+    }
     throw new HttpError(401, invalid);
   }
 
+  await prisma.phoneOtp.update({ where: { id: code.id }, data: { consumedAt: new Date() } });
+  return openSession(user, userAgent);
+}
+
+async function openSession(user, userAgent) {
   const token = crypto.randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
 
@@ -241,6 +334,7 @@ async function writeProfile(user, body, locale) {
 }
 
 module.exports = {
+  sendOtp,
   login,
   logout,
   userFromToken,

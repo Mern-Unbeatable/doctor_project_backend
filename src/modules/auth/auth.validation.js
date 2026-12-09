@@ -60,10 +60,22 @@ function fail(locale, messageEn, messageBn) {
   throw new HttpError(400, locale === "bn" ? messageBn : messageEn);
 }
 
+const phoneSchema = z.object({
+  phone: z.string().trim().min(6),
+});
+
 function parseLogin(body, locale) {
   const parsed = loginSchema.safeParse(body || {});
   if (!parsed.success) {
     fail(locale, "Phone number and code are required.", "ফোন নম্বর এবং কোড দিন।");
+  }
+  return parsed.data;
+}
+
+function parsePhone(body, locale) {
+  const parsed = phoneSchema.safeParse(body || {});
+  if (!parsed.success) {
+    fail(locale, "phone is not valid.", "phone সঠিক নয়।");
   }
   return parsed.data;
 }
@@ -84,4 +96,4 @@ function parseProfile(role, body, locale) {
   return parsed.data;
 }
 
-module.exports = { parseLogin, parseProfile };
+module.exports = { parseLogin, parsePhone, parseProfile };
