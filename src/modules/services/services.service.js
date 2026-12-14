@@ -103,7 +103,7 @@ async function editorDoctorId(user) {
       where: {
         compounderId_area: {
           compounderId: user.id,
-          area: "SERVICES",
+          area: "WEBSITE",
         },
       },
     });

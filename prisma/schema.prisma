@@ -62,24 +62,23 @@ enum CompounderStatus {
   INACTIVE
 }
 
-/// Areas a doctor can open for a compounder.
-/// Messages, Finance, and Clinic Settings start closed.
+/// Switches on the compounder screen. Messages and Finance start closed.
 /// Creating compounders is doctor-only and is not one of these areas.
 enum PermissionArea {
-  DASHBOARD
   APPOINTMENTS
   PATIENTS
-  PATIENT_CARE
-  NOTIFICATIONS
-  ABOUT
-  PUBLICATIONS
-  SERVICES
-  EXPERTISE
-  FEES
-  PRACTICE_INFO
+  COLLECTIONS
+  DOCUMENTS
   MESSAGES
   FINANCE
-  CLINIC_SETTINGS
+  BLOG
+  ABOUT
+  WEBSITE
+  PACKAGES
+  CONSULTATION_FEES
+  CHAMBERS
+  REVIEWS
+  FAQ
 }
 
 enum AppointmentStatus {
@@ -387,6 +386,12 @@ model Notification {
   @@index([patientId, createdAt])
 }
 
+/// audio or video on a call card. A text message leaves this unset.
+enum CallMode {
+  AUDIO
+  VIDEO
+}
+
 model Conversation {
   id        String   @id @default(uuid()) @db.Uuid
   doctorId  String   @db.Uuid
@@ -405,9 +410,11 @@ model Message {
   id             String    @id @default(uuid()) @db.Uuid
   conversationId String    @db.Uuid
   senderId       String    @db.Uuid
-  body           String    @db.Text
-  createdAt      DateTime  @default(now())
-  readAt         DateTime?
+  body            String    @db.Text
+  callMode        CallMode?
+  callDurationSec Int?
+  createdAt       DateTime  @default(now())
+  readAt          DateTime?
 
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   sender       User         @relation(fields: [senderId], references: [id], onDelete: Restrict)

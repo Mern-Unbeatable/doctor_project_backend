@@ -1,5 +1,6 @@
 const { prisma } = require("../../shared/lib/prisma");
 const { HttpError } = require("../../shared/http/errors");
+const { grantedDoctorId } = require("../../shared/constants/permissions");
 const { ownImageUrl, removeStoredImage, saveImage } = require("../../shared/uploads");
 
 function text(locale, en, bn) {
@@ -59,9 +60,12 @@ function present(area, summary) {
 
 const includeSections = { sections: { orderBy: { sortOrder: "asc" } } };
 
-function assertCanEdit(user, locale) {
-  if (user && user.role === "DOCTOR" && user.doctorProfile) return user.id;
-  throw new HttpError(403, text(locale, "You cannot change expertise.", "আপনি দক্ষতা বদলাতে পারবেন না।"));
+async function assertCanEdit(user, locale) {
+  const doctorId = await grantedDoctorId(user, "WEBSITE");
+  if (!doctorId) {
+    throw new HttpError(403, text(locale, "You cannot change expertise.", "আপনি দক্ষতা বদলাতে পারবেন না।"));
+  }
+  return doctorId;
 }
 
 function searchWhere(search) {
@@ -179,7 +183,7 @@ async function storedImage(file, existingUrl, bodyUrl, baseUrl, locale, uploaded
 }
 
 async function createExpertise(user, body, files, baseUrl, locale) {
-  const doctorId = assertCanEdit(user, locale);
+  const doctorId = await assertCanEdit(user, locale);
   if (!files.image) throw new HttpError(400, text(locale, "image is not valid.", "image সঠিক নয়।"));
   const uploaded = [];
   try {
@@ -213,7 +217,7 @@ async function createExpertise(user, body, files, baseUrl, locale) {
 }
 
 async function updateExpertise(user, id, body, files, baseUrl, locale) {
-  const doctorId = assertCanEdit(user, locale);
+  const doctorId = await assertCanEdit(user, locale);
   const existing = await prisma.expertiseArea.findUnique({ where: { id }, include: includeSections });
   if (!existing || existing.doctorId !== doctorId) {
     throw new HttpError(404, text(locale, "Expertise not found.", "দক্ষতা পাওয়া যায়নি।"));
@@ -269,7 +273,7 @@ async function replaceSectionImages(sections, files, baseUrl, locale, uploaded) 
 }
 
 async function deleteExpertise(user, id, locale) {
-  const doctorId = assertCanEdit(user, locale);
+  const doctorId = await assertCanEdit(user, locale);
   const existing = await prisma.expertiseArea.findUnique({ where: { id }, include: includeSections });
   if (!existing || existing.doctorId !== doctorId) {
     throw new HttpError(404, text(locale, "Expertise not found.", "দক্ষতা পাওয়া যায়নি।"));

@@ -1,6 +1,6 @@
 const { HttpError } = require("../../shared/http/errors");
 const messageService = require("./messages.service");
-const { parseCall, parseListQuery, parseSend } = require("./messages.validation");
+const { parseCall, parseCallCard, parseListQuery, parseSend } = require("./messages.validation");
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -38,6 +38,16 @@ async function sendMessage(req, res, next) {
   }
 }
 
+async function saveCallCard(req, res, next) {
+  try {
+    const body = parseCallCard(req.body, req.locale);
+    const row = await messageService.saveCallCard(req.authUser, body, req.locale);
+    res.status(201).json(row);
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function clearChat(req, res, next) {
   try {
     res.json(await messageService.clearChat(req.authUser, conversationId(req), req.locale));
@@ -63,4 +73,4 @@ async function incomingCall(req, res, next) {
   }
 }
 
-module.exports = { listMessages, getThread, sendMessage, clearChat, startCall, incomingCall };
+module.exports = { listMessages, getThread, sendMessage, saveCallCard, clearChat, startCall, incomingCall };

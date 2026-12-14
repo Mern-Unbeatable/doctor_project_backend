@@ -72,7 +72,7 @@ async function assertCanEdit(user, locale) {
   if (user.role === "DOCTOR" && user.doctorProfile) return user.id;
   if (user.role === "COMPOUNDER" && user.compounderProfile) {
     const grant = await prisma.compounderPermission.findUnique({
-      where: { compounderId_area: { compounderId: user.id, area: "FINANCE" } },
+      where: { compounderId_area: { compounderId: user.id, area: "COLLECTIONS" } },
     });
     if (grant && grant.allowed) return user.compounderProfile.doctorId;
   }
@@ -165,6 +165,37 @@ async function createCollection(user, body, locale) {
   return present(row);
 }
 
+async function updateCollection(user, id, body, locale) {
+  const doctorId = await assertCanEdit(user, locale);
+  const existing = await prisma.incomeEntry.findFirst({
+    where: { id, doctorId, channel: "CHAMBER" },
+    select: { id: true },
+  });
+  if (!existing) throw new HttpError(404, text(locale, "Collection not found.", "কালেকশন পাওয়া যায়নি।"));
+  const chamber = await prisma.chamber.findFirst({
+    where: { id: body.chamberId, doctorId },
+    select: { id: true, hospitalCharge: true, hospitalChargeAmount: true },
+  });
+  if (!chamber) throw new HttpError(400, text(locale, "chamberId is not valid.", "chamberId সঠিক নয়।"));
+  const split = splitAmount(body.amount, chamber.hospitalCharge, chamber.hospitalChargeAmount);
+  const phone = body.patientPhone ? normalizePhone(body.patientPhone) : null;
+  const row = await prisma.incomeEntry.update({
+    where: { id: existing.id },
+    data: {
+      chamberId: chamber.id,
+      patientName: body.patientName,
+      patientPhone: phone || null,
+      amount: split.amount,
+      hospitalAmount: split.hospitalAmount,
+      netAmount: split.netAmount,
+      occurredOn: new Date(`${body.date}T00:00:00.000Z`),
+      note: body.note,
+    },
+    include: { chamber: { select: { name: true } } },
+  });
+  return present(row);
+}
+
 async function deleteCollection(user, id, locale) {
   const doctorId = await assertCanEdit(user, locale);
   const existing = await prisma.incomeEntry.findFirst({
@@ -176,4 +207,4 @@ async function deleteCollection(user, id, locale) {
   return { message: text(locale, "Collection removed.", "কালেকশন মুছে ফেলা হয়েছে।") };
 }
 
-module.exports = { lookupPatient, listCollections, createCollection, deleteCollection };
+module.exports = { lookupPatient, listCollections, createCollection, updateCollection, deleteCollection };

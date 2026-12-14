@@ -13,6 +13,24 @@ const listQuerySchema = z.object({
   search: z.string().trim().max(200).optional(),
 });
 
+const callCardSchema = z
+  .object({
+    mode: z
+      .string()
+      .trim()
+      .transform((value, ctx) => {
+        const key = value.toLowerCase();
+        if (key === "audio" || key === "phone") return "audio";
+        if (key === "video") return "video";
+        ctx.addIssue({ code: z.ZodIssueCode.custom });
+        return z.NEVER;
+      }),
+    durationSec: z.coerce.number().int().min(0).max(86400),
+    patientId: z.string().uuid().optional(),
+    conversationId: z.string().uuid().optional(),
+  })
+  .strict();
+
 const callSchema = z
   .object({
     kind: z
@@ -61,10 +79,16 @@ function parseListQuery(query, locale) {
   return parsed.data;
 }
 
+function parseCallCard(body, locale) {
+  const parsed = callCardSchema.safeParse(body || {});
+  if (!parsed.success) fail(locale, fieldName(parsed.error.issues[0]));
+  return parsed.data;
+}
+
 function parseCall(body, locale) {
   const parsed = callSchema.safeParse(body || {});
   if (!parsed.success) fail(locale, fieldName(parsed.error.issues[0]));
   return parsed.data;
 }
 
-module.exports = { parseSend, parseListQuery, parseCall };
+module.exports = { parseSend, parseListQuery, parseCall, parseCallCard };

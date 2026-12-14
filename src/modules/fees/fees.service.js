@@ -1,5 +1,6 @@
 const { prisma } = require("../../shared/lib/prisma");
 const { HttpError } = require("../../shared/http/errors");
+const { grantedDoctorId } = require("../../shared/constants/permissions");
 
 function text(locale, en, bn) {
   return locale === "bn" ? bn : en;
@@ -34,20 +35,9 @@ function present(row) {
 }
 
 async function editorDoctorId(user) {
-  if (!user) return null;
-  if (user.role === "DOCTOR" && user.doctorProfile) return user.id;
-  if (user.role === "COMPOUNDER" && user.compounderProfile) {
-    const grant = await prisma.compounderPermission.findUnique({
-      where: {
-        compounderId_area: {
-          compounderId: user.id,
-          area: "FEES",
-        },
-      },
-    });
-    if (grant && grant.allowed) return user.compounderProfile.doctorId;
-  }
-  return null;
+  const packages = await grantedDoctorId(user, "PACKAGES");
+  if (packages) return packages;
+  return grantedDoctorId(user, "CONSULTATION_FEES");
 }
 
 async function assertCanEdit(user, locale) {

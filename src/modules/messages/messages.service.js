@@ -1,6 +1,8 @@
 const { prisma } = require("../../shared/lib/prisma");
 const { HttpError } = require("../../shared/http/errors");
 const livekit = require("../../shared/livekit");
+const { emitToUser } = require("../../shared/realtime");
+const { grantedDoctorId } = require("../../shared/constants/permissions");
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DHAKA_OFFSET_MS = 6 * 60 * 60 * 1000;
@@ -37,7 +39,22 @@ function initials(name) {
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
-function preview(body, mine) {
+function callLabel(mode) {
+  if (mode === "VIDEO" || mode === "video") return "Video call";
+  if (mode === "AUDIO" || mode === "audio") return "Audio call";
+  return "";
+}
+
+function presentCall(row) {
+  if (!row.callMode) return null;
+  return {
+    mode: row.callMode === "VIDEO" ? "video" : "audio",
+    durationSec: row.callDurationSec ?? 0,
+  };
+}
+
+function preview(row, mine) {
+  const body = callLabel(row.callMode) || row.body;
   const line = mine ? `You: ${body}` : body;
   return line.length > 80 ? `${line.slice(0, 77)}...` : line;
 }
@@ -55,6 +72,17 @@ async function actor(user, locale) {
       name: user.patientRecord.fullName,
     };
   }
+  if (user && user.role === "COMPOUNDER" && user.compounderProfile) {
+    const doctorId = await grantedDoctorId(user, "MESSAGES");
+    if (doctorId) {
+      return {
+        kind: "STAFF",
+        userId: user.id,
+        doctorId,
+        name: user.compounderProfile.fullName,
+      };
+    }
+  }
   throw new HttpError(403, text(locale, "You cannot open messages.", "আপনি বার্তা দেখতে পারবেন না।"));
 }
 
@@ -64,15 +92,21 @@ const messageInclude = {
       id: true,
       doctorProfile: { select: { fullName: true } },
       patientRecord: { select: { fullName: true } },
+      compounderProfile: { select: { fullName: true } },
     },
   },
 };
 
 function presentMessage(row, userId) {
-  const senderName = row.sender.doctorProfile?.fullName || row.sender.patientRecord?.fullName || "";
+  const senderName =
+    row.sender.doctorProfile?.fullName ||
+    row.sender.patientRecord?.fullName ||
+    row.sender.compounderProfile?.fullName ||
+    "";
   return {
     id: row.id,
     body: row.body,
+    call: presentCall(row),
     mine: row.senderId === userId,
     senderName,
     createdAt: row.createdAt,
@@ -183,7 +217,11 @@ async function listMessages(user, query, locale) {
     where,
     include: {
       patient: { select: { id: true, fullName: true, phone: true } },
-      messages: { orderBy: { createdAt: "desc" }, take: 1, select: { body: true, senderId: true, createdAt: true } },
+      messages: {
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { body: true, senderId: true, createdAt: true, callMode: true },
+      },
     },
     take: 50,
   });
@@ -196,7 +234,7 @@ async function listMessages(user, query, locale) {
         patientName: row.patient.fullName,
         phone: row.patient.phone || "",
         initials: initials(row.patient.fullName),
-        lastMessage: last ? preview(last.body, last.senderId === user.id) : "",
+        lastMessage: last ? preview(last, last.senderId === user.id) : "",
         lastMessageAt: last ? last.createdAt : row.updatedAt,
         lastMessageAtText: last ? dayText(last.createdAt) : "",
       };
@@ -243,6 +281,7 @@ async function clearChat(user, conversationId, locale) {
   }
   const conversation = await requireConversation(actorInfo, { conversationId }, locale);
   await prisma.message.deleteMany({ where: { conversationId: conversation.id } });
+  await emitConversation(conversation, "chat-cleared", { conversationId: conversation.id });
   return { message: text(locale, "Chat cleared.", "চ্যাট মুছে ফেলা হয়েছে।") };
 }
 
@@ -257,10 +296,70 @@ async function sendMessage(user, body, locale) {
     data: { conversationId: conversation.id, senderId: user.id, body: body.body },
     include: messageInclude,
   });
+  await publishMessage(conversation, row);
   return {
     conversationId: conversation.id,
     message: presentMessage(row, user.id),
   };
+}
+
+async function saveCallCard(user, body, locale) {
+  const actorInfo = await actor(user, locale);
+  const conversation = await ensureConversation(
+    actorInfo,
+    { conversationId: body.conversationId, patientId: body.patientId },
+    locale,
+  );
+  const row = await prisma.message.create({
+    data: {
+      conversationId: conversation.id,
+      senderId: user.id,
+      body: "",
+      callMode: body.mode === "video" ? "VIDEO" : "AUDIO",
+      callDurationSec: body.durationSec,
+    },
+    include: messageInclude,
+  });
+  await publishMessage(conversation, row);
+  return {
+    conversationId: conversation.id,
+    message: presentMessage(row, user.id),
+  };
+}
+
+async function emitConversation(conversation, event, payload) {
+  const ids = new Set([conversation.doctorId, conversation.patient.userId].filter(Boolean));
+  const staff = await prisma.compounderPermission.findMany({
+    where: {
+      area: "MESSAGES",
+      allowed: true,
+      compounder: { doctorId: conversation.doctorId, status: "ACTIVE", user: { isActive: true } },
+    },
+    select: { compounderId: true },
+  });
+  for (const row of staff) ids.add(row.compounderId);
+  for (const id of ids) emitToUser(id, event, payload);
+}
+
+async function publishMessage(conversation, row) {
+  const shown = presentMessage(row, row.senderId);
+  const payload = {
+    conversationId: conversation.id,
+    patientId: conversation.patientId,
+    patientName: conversation.patient.fullName,
+    phone: conversation.patient.phone || "",
+    initials: initials(conversation.patient.fullName),
+    message: {
+      id: shown.id,
+      body: shown.body,
+      call: shown.call,
+      senderId: row.senderId,
+      senderName: shown.senderName,
+      createdAt: shown.createdAt,
+      createdAtText: shown.createdAtText,
+    },
+  };
+  await emitConversation(conversation, "message", payload);
 }
 
 function kindFromRoom(room, fallback) {
@@ -279,6 +378,9 @@ function callFailed(error, locale) {
 }
 
 async function startCall(user, body, locale) {
+  if (user && user.role === "COMPOUNDER") {
+    throw new HttpError(403, text(locale, "You cannot start a call.", "আপনি কল শুরু করতে পারবেন না।"));
+  }
   const actorInfo = await actor(user, locale);
   let conversation = await findConversation(actorInfo, {
     conversationId: body.conversationId,
@@ -305,6 +407,7 @@ async function startCall(user, body, locale) {
   }
   const name = livekit.roomName(conversation.id);
   let room;
+  let createdRoom = false;
   try {
     const rooms = await livekit.listCallRooms([name]);
     room = rooms.find((item) => item.name === name);
@@ -321,6 +424,7 @@ async function startCall(user, body, locale) {
         name,
         JSON.stringify({ conversationId: conversation.id, kind, callerName: actorInfo.name }),
       );
+      createdRoom = true;
     } catch (error) {
       callFailed(error, locale);
     }
@@ -336,6 +440,15 @@ async function startCall(user, body, locale) {
   } catch (error) {
     callFailed(error, locale);
   }
+  if (createdRoom) {
+    const otherId = actorInfo.kind === "DOCTOR" ? conversation.patient.userId : conversation.doctorId;
+    emitToUser(otherId, "incoming-call", {
+      conversationId: conversation.id,
+      room: name,
+      kind,
+      callerName: actorInfo.name,
+    });
+  }
   return {
     conversationId: conversation.id,
     room: name,
@@ -346,6 +459,9 @@ async function startCall(user, body, locale) {
 }
 
 async function incomingCall(user, locale) {
+  if (user && user.role === "COMPOUNDER") {
+    throw new HttpError(403, text(locale, "You cannot open calls.", "আপনি কল দেখতে পারবেন না।"));
+  }
   const actorInfo = await actor(user, locale);
   const allowedIds =
     actorInfo.kind === "PATIENT"
@@ -389,4 +505,4 @@ async function incomingCall(user, locale) {
   return { incoming: null };
 }
 
-module.exports = { listMessages, getThread, sendMessage, clearChat, startCall, incomingCall };
+module.exports = { listMessages, getThread, sendMessage, saveCallCard, clearChat, startCall, incomingCall };

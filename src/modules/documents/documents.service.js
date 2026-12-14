@@ -58,7 +58,7 @@ async function clinicDoctorId(user) {
   if (user.role === "DOCTOR" && user.doctorProfile) return user.id;
   if (user.role === "COMPOUNDER" && user.compounderProfile) {
     const grant = await prisma.compounderPermission.findUnique({
-      where: { compounderId_area: { compounderId: user.id, area: "PATIENTS" } },
+      where: { compounderId_area: { compounderId: user.id, area: "DOCUMENTS" } },
     });
     if (grant && grant.allowed) return user.compounderProfile.doctorId;
   }

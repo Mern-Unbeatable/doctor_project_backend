@@ -80,7 +80,7 @@ async function hospitalViewerId(user) {
       where: {
         compounderId_area: {
           compounderId: user.id,
-          area: "PRACTICE_INFO",
+          area: "CHAMBERS",
         },
       },
     });
@@ -106,7 +106,7 @@ async function assertCanEdit(user, locale) {
       where: {
         compounderId_area: {
           compounderId: user.id,
-          area: "PRACTICE_INFO",
+          area: "CHAMBERS",
         },
       },
     });

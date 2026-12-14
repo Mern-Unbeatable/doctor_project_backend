@@ -246,12 +246,7 @@ function documentCard(row, baseUrl) {
 async function clinicDoctorId(user) {
   if (!user) return null;
   if (user.role === "DOCTOR" && user.doctorProfile) return user.id;
-  if (user.role === "COMPOUNDER" && user.compounderProfile) {
-    const grant = await prisma.compounderPermission.findUnique({
-      where: { compounderId_area: { compounderId: user.id, area: "DASHBOARD" } },
-    });
-    if (grant && grant.allowed) return user.compounderProfile.doctorId;
-  }
+  if (user.role === "COMPOUNDER" && user.compounderProfile) return user.compounderProfile.doctorId;
   return null;
 }
 

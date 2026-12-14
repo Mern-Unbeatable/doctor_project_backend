@@ -39,6 +39,16 @@ async function createCollection(req, res, next) {
   }
 }
 
+async function updateCollection(req, res, next) {
+  try {
+    const body = parseCollectionBody(req.body, req.locale);
+    const row = await collectionService.updateCollection(req.authUser, collectionId(req), body, req.locale);
+    res.json(row);
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function deleteCollection(req, res, next) {
   try {
     res.json(await collectionService.deleteCollection(req.authUser, collectionId(req), req.locale));
@@ -47,4 +57,4 @@ async function deleteCollection(req, res, next) {
   }
 }
 
-module.exports = { lookupPatient, listCollections, createCollection, deleteCollection };
+module.exports = { lookupPatient, listCollections, createCollection, updateCollection, deleteCollection };

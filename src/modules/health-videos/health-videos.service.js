@@ -42,7 +42,7 @@ async function editorDoctorId(user) {
   if (user.role === "DOCTOR" && user.doctorProfile) return user.id;
   if (user.role === "COMPOUNDER" && user.compounderProfile) {
     const grant = await prisma.compounderPermission.findUnique({
-      where: { compounderId_area: { compounderId: user.id, area: "PUBLICATIONS" } },
+      where: { compounderId_area: { compounderId: user.id, area: "BLOG" } },
     });
     if (grant && grant.allowed) return user.compounderProfile.doctorId;
   }
