@@ -1,4 +1,5 @@
 const { prisma } = require("../../shared/lib/prisma");
+const { patientAppointment } = require("../../shared/notices");
 const { HttpError } = require("../../shared/http/errors");
 const { normalizePhone } = require("../../shared/phone");
 
@@ -390,6 +391,10 @@ async function updateAppointment(user, id, body, locale) {
     },
     include: { chamber: true },
   });
+  if (body.status !== undefined && body.status !== existing.status && existing.patientId) {
+    const when = [isoDate(row.appointmentDate), clockText(row.appointmentTime)].filter(Boolean).join(" ");
+    await patientAppointment(existing.patientId, body.status, when);
+  }
   return { ...present(row, place), serial };
 }
 
