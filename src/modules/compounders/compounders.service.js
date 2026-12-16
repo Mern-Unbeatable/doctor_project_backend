@@ -5,6 +5,7 @@ const { PERMISSIONS, defaultPermissionRows, permissionView } = require("../../sh
 
 const compounderInclude = {
   user: { select: { phone: true, countryCode: true, email: true, isActive: true } },
+  chamber: { select: { name: true } },
   permissions: { select: { area: true, allowed: true } },
 };
 
@@ -21,6 +22,9 @@ function present(row, withPermissions) {
     countryCode: row.user.countryCode,
     email: row.user.email,
     status: row.status,
+    chamberId: row.chamberId,
+    chamberName: row.chamber ? row.chamber.name : null,
+    canRecordCollections: Boolean(row.chamberId),
     enabledCount: permissions.enabledCount,
     areaCount: permissions.areaCount,
     createdAt: row.createdAt,
@@ -47,6 +51,17 @@ function requirePhone(value, locale) {
 
 function countryCode(phone) {
   return phone.startsWith("+880") ? "+880" : null;
+}
+
+async function ownChamber(doctorId, chamberId, locale) {
+  if (chamberId === undefined) return undefined;
+  if (!chamberId) return null;
+  const chamber = await prisma.chamber.findFirst({
+    where: { id: chamberId, doctorId },
+    select: { id: true },
+  });
+  if (!chamber) throw new HttpError(400, text(locale, "chamberId is not valid.", "chamberId সঠিক নয়।"));
+  return chamber.id;
 }
 
 function conflict(error, locale) {
@@ -88,6 +103,7 @@ async function getCompounder(user, id, locale) {
 async function createCompounder(user, body, locale) {
   const doctorId = assertDoctor(user, locale);
   const phone = requirePhone(body.phone, locale);
+  const chamberId = await ownChamber(doctorId, body.chamberId || null, locale);
   try {
     const row = await prisma.user.create({
       data: {
@@ -101,6 +117,7 @@ async function createCompounder(user, body, locale) {
             doctorId,
             fullName: body.fullName,
             status: "ACTIVE",
+            chamberId,
             permissions: { create: defaultPermissionRows() },
           },
         },
@@ -120,11 +137,15 @@ async function updateCompounder(user, id, body, locale) {
   const existing = await findOwn(doctorId, id);
   if (!existing) throw new HttpError(404, text(locale, "Compounder not found.", "কম্পাউন্ডার পাওয়া যায়নি।"));
   const phone = body.phone === undefined ? undefined : requirePhone(body.phone, locale);
+  const chamberId = await ownChamber(doctorId, body.chamberId, locale);
   try {
-    if (body.fullName !== undefined) {
+    const profileData = {};
+    if (body.fullName !== undefined) profileData.fullName = body.fullName;
+    if (chamberId !== undefined) profileData.chamberId = chamberId;
+    if (Object.keys(profileData).length) {
       await prisma.compounderProfile.update({
         where: { id: existing.id },
-        data: { fullName: body.fullName },
+        data: profileData,
       });
     }
     const userData = {};

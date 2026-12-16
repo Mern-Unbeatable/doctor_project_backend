@@ -106,6 +106,12 @@ enum NotificationType {
   GENERAL
 }
 
+/// A clinic inbox row. The doctor and compounders share it.
+enum ClinicNoticeKind {
+  DOCUMENT
+  MESSAGE
+}
+
 enum IncomeChannel {
   CHAMBER
   ONLINE
@@ -211,6 +217,7 @@ model DoctorProfile {
   clinicSettings ClinicSettings?
   incomeEntries  IncomeEntry[]
   conversations  Conversation[]
+  clinicNotices  ClinicNotice[]
 }
 
 model CompounderProfile {
@@ -218,14 +225,18 @@ model CompounderProfile {
   doctorId  String            @db.Uuid
   fullName  String
   status    CompounderStatus  @default(ACTIVE)
+  /// The only chamber this compounder can record collections for. Empty means they cannot record any.
+  chamberId String?           @db.Uuid
   createdAt DateTime          @default(now())
   updatedAt DateTime          @updatedAt
 
   user        User                    @relation(fields: [id], references: [id], onDelete: Cascade)
   doctor      DoctorProfile           @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  chamber     Chamber?                @relation(fields: [chamberId], references: [id], onDelete: SetNull)
   permissions CompounderPermission[]
 
   @@index([doctorId])
+  @@index([chamberId])
 }
 
 model CompounderPermission {
@@ -240,7 +251,7 @@ model CompounderPermission {
   @@unique([compounderId, area])
 }
 
-/// Sign-in stays active for 15 days.
+/// Sign-in stays active for 70 days.
 model Session {
   id        String   @id @default(uuid()) @db.Uuid
   userId    String   @db.Uuid
@@ -304,6 +315,7 @@ model Patient {
   appointments  Appointment[]
   documents     PatientDocument[]
   notifications Notification[]
+  clinicNotices ClinicNotice[]
   conversation  Conversation?
 
   @@unique([doctorId, phone])
@@ -364,6 +376,7 @@ model PatientDocument {
   patient       Patient        @relation(fields: [patientId], references: [id], onDelete: Cascade)
   uploadedBy    User?          @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
   notifications Notification[]
+  clinicNotices ClinicNotice[]
 
   @@index([patientId, createdAt])
   @@index([patientId, type])
@@ -384,6 +397,26 @@ model Notification {
 
   @@index([patientId, readAt])
   @@index([patientId, createdAt])
+}
+
+model ClinicNotice {
+  id             String           @id @default(uuid()) @db.Uuid
+  doctorId       String           @db.Uuid
+  kind           ClinicNoticeKind
+  patientId      String?          @db.Uuid
+  phone          String           @default("")
+  title          String
+  documentId     String?          @db.Uuid
+  conversationId String?          @db.Uuid
+  readAt         DateTime?
+  createdAt      DateTime         @default(now())
+
+  doctor   DoctorProfile     @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  patient  Patient?          @relation(fields: [patientId], references: [id], onDelete: SetNull)
+  document PatientDocument?  @relation(fields: [documentId], references: [id], onDelete: SetNull)
+
+  @@index([doctorId, createdAt])
+  @@index([doctorId, readAt])
 }
 
 /// audio or video on a call card. A text message leaves this unset.
@@ -754,9 +787,10 @@ model Chamber {
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
 
-  doctor       DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
-  appointments Appointment[]
+  doctor        DoctorProfile       @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  appointments  Appointment[]
   incomeEntries IncomeEntry[]
+  compounders   CompounderProfile[]
 
   @@index([doctorId, sortOrder])
 }

@@ -4,6 +4,15 @@ const { PERMISSIONS } = require("../../shared/constants/permissions");
 
 const AREAS = PERMISSIONS.map((item) => item.area);
 
+const chamberField = z
+  .union([z.string().uuid(), z.literal(""), z.null()])
+  .optional()
+  .transform((value) => {
+    if (value === undefined) return undefined;
+    if (value === null || value === "") return null;
+    return value;
+  });
+
 const emailField = z
   .union([z.string().trim().email().max(200), z.literal(""), z.null()])
   .optional()
@@ -18,6 +27,7 @@ const createSchema = z
     fullName: z.string().trim().min(1).max(120),
     phone: z.string().trim().min(6).max(30),
     email: emailField,
+    chamberId: chamberField,
   })
   .strict();
 
@@ -26,6 +36,7 @@ const updateSchema = z
     fullName: z.string().trim().min(1).max(120).optional(),
     phone: z.string().trim().min(6).max(30).optional(),
     email: emailField,
+    chamberId: chamberField,
   })
   .strict();
 

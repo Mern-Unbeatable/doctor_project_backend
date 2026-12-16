@@ -1,5 +1,6 @@
 const path = require("path");
 const { prisma } = require("../../shared/lib/prisma");
+const { clinicDocument, patientDocument } = require("../../shared/notices");
 const { HttpError } = require("../../shared/http/errors");
 const { publicBase, removeStoredImage, saveDocument, storedFilePath } = require("../../shared/uploads");
 
@@ -124,8 +125,9 @@ async function sendDocument(user, body, file, locale, baseUrl) {
   const actorInfo = await actor(user, locale);
   const patientId = await ownedPatient(actorInfo, body.patientId, locale);
   const fileUrl = await saveDocument(file, baseUrl);
+  let row;
   try {
-    const row = await prisma.patientDocument.create({
+    row = await prisma.patientDocument.create({
       data: {
         patientId,
         uploadedById: user.id,
@@ -138,11 +140,21 @@ async function sendDocument(user, body, file, locale, baseUrl) {
       },
       include: documentInclude,
     });
-    return present(row, baseUrl);
   } catch (error) {
     await removeStoredImage(fileUrl);
     throw error;
   }
+  if (actorInfo.kind === "PATIENT") {
+    await clinicDocument({
+      doctorId: user.patientRecord.doctorId,
+      patientId,
+      phone: user.phone || "",
+      document: row,
+    });
+  } else {
+    await patientDocument(patientId, row);
+  }
+  return present(row, baseUrl);
 }
 
 async function loadDocument(user, id, locale) {

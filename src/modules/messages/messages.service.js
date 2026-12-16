@@ -3,6 +3,7 @@ const { HttpError } = require("../../shared/http/errors");
 const livekit = require("../../shared/livekit");
 const { emitToUser } = require("../../shared/realtime");
 const { grantedDoctorId } = require("../../shared/constants/permissions");
+const { clinicMessage, patientMessage } = require("../../shared/notices");
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DHAKA_OFFSET_MS = 6 * 60 * 60 * 1000;
@@ -297,6 +298,17 @@ async function sendMessage(user, body, locale) {
     include: messageInclude,
   });
   await publishMessage(conversation, row);
+  if (actorInfo.kind === "PATIENT") {
+    await clinicMessage({
+      doctorId: conversation.doctorId,
+      patientId: conversation.patientId,
+      phone: user.phone || conversation.patient.phone || "",
+      conversationId: conversation.id,
+      body: row.body,
+    });
+  } else {
+    await patientMessage(conversation.patientId, row.body);
+  }
   return {
     conversationId: conversation.id,
     message: presentMessage(row, user.id),

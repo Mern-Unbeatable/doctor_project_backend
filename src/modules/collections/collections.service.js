@@ -68,23 +68,41 @@ function present(row) {
   };
 }
 
-async function assertCanEdit(user, locale) {
-  if (user.role === "DOCTOR" && user.doctorProfile) return user.id;
+async function collectionScope(user, locale) {
+  if (user.role === "DOCTOR" && user.doctorProfile) return { doctorId: user.id, chamberId: null };
   if (user.role === "COMPOUNDER" && user.compounderProfile) {
     const grant = await prisma.compounderPermission.findUnique({
       where: { compounderId_area: { compounderId: user.id, area: "COLLECTIONS" } },
     });
-    if (grant && grant.allowed) return user.compounderProfile.doctorId;
+    if (grant && grant.allowed) {
+      if (!user.compounderProfile.chamberId) {
+        throw new HttpError(403, text(locale, "You cannot record collections.", "আপনি কালেকশন রাখতে পারবেন না।"));
+      }
+      return { doctorId: user.compounderProfile.doctorId, chamberId: user.compounderProfile.chamberId };
+    }
   }
   throw new HttpError(403, text(locale, "You cannot change collections.", "আপনি কালেকশন বদলাতে পারবেন না।"));
 }
 
+function assertOwnChamber(scope, chamberId, locale) {
+  if (scope.chamberId && chamberId !== scope.chamberId) {
+    throw new HttpError(
+      403,
+      text(locale, "You can record collections for your chamber only.", "আপনি শুধু নিজের চেম্বারের কালেকশন রাখতে পারবেন।"),
+    );
+  }
+}
+
 async function lookupPatient(user, query, locale) {
-  const doctorId = await assertCanEdit(user, locale);
+  const scope = await collectionScope(user, locale);
   const phone = normalizePhone(query.phone);
   if (!phone) throw new HttpError(400, text(locale, "phone is not valid.", "phone সঠিক নয়।"));
   const appointment = await prisma.appointment.findFirst({
-    where: { doctorId, phone },
+    where: {
+      doctorId: scope.doctorId,
+      phone,
+      ...(scope.chamberId ? { chamberId: scope.chamberId } : {}),
+    },
     orderBy: [{ appointmentDate: "desc" }, { createdAt: "desc" }],
     select: { patientName: true, phone: true, chamberId: true, appointmentDate: true },
   });
@@ -92,15 +110,16 @@ async function lookupPatient(user, query, locale) {
   return {
     patientName: appointment ? appointment.patientName : "",
     patientPhone: phone,
-    chamberId: appointment ? appointment.chamberId : null,
+    chamberId: scope.chamberId || (appointment ? appointment.chamberId : null),
     date,
     dateText: dateText(date),
   };
 }
 
 async function listCollections(user, query, locale) {
-  const doctorId = await assertCanEdit(user, locale);
-  const where = { doctorId, channel: "CHAMBER" };
+  const scope = await collectionScope(user, locale);
+  const where = { doctorId: scope.doctorId, channel: "CHAMBER" };
+  if (scope.chamberId) where.chamberId = scope.chamberId;
   if (query.search) {
     where.OR = [
       { patientName: { contains: query.search, mode: "insensitive" } },
@@ -137,7 +156,9 @@ async function listCollections(user, query, locale) {
 }
 
 async function createCollection(user, body, locale) {
-  const doctorId = await assertCanEdit(user, locale);
+  const scope = await collectionScope(user, locale);
+  assertOwnChamber(scope, body.chamberId, locale);
+  const doctorId = scope.doctorId;
   const chamber = await prisma.chamber.findFirst({
     where: { id: body.chamberId, doctorId },
     select: { id: true, hospitalCharge: true, hospitalChargeAmount: true },
@@ -166,9 +187,11 @@ async function createCollection(user, body, locale) {
 }
 
 async function updateCollection(user, id, body, locale) {
-  const doctorId = await assertCanEdit(user, locale);
+  const scope = await collectionScope(user, locale);
+  assertOwnChamber(scope, body.chamberId, locale);
+  const doctorId = scope.doctorId;
   const existing = await prisma.incomeEntry.findFirst({
-    where: { id, doctorId, channel: "CHAMBER" },
+    where: { id, doctorId, channel: "CHAMBER", ...(scope.chamberId ? { chamberId: scope.chamberId } : {}) },
     select: { id: true },
   });
   if (!existing) throw new HttpError(404, text(locale, "Collection not found.", "কালেকশন পাওয়া যায়নি।"));
@@ -197,9 +220,14 @@ async function updateCollection(user, id, body, locale) {
 }
 
 async function deleteCollection(user, id, locale) {
-  const doctorId = await assertCanEdit(user, locale);
+  const scope = await collectionScope(user, locale);
   const existing = await prisma.incomeEntry.findFirst({
-    where: { id, doctorId, channel: "CHAMBER" },
+    where: {
+      id,
+      doctorId: scope.doctorId,
+      channel: "CHAMBER",
+      ...(scope.chamberId ? { chamberId: scope.chamberId } : {}),
+    },
     select: { id: true },
   });
   if (!existing) throw new HttpError(404, text(locale, "Collection not found.", "কালেকশন পাওয়া যায়নি।"));
